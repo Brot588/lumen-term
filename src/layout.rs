@@ -38,16 +38,19 @@ pub struct Tab {
     pub active: u64,
     /// User-provided tab name; wins over the shell title.
     pub manual_title: Option<String>,
+    /// Profile id used to spawn the panes in this tab.
+    pub profile: Option<String>,
 }
 
 impl Tab {
-    pub fn new(pane: Pane) -> Self {
+    pub fn new(pane: Pane, profile: Option<String>) -> Self {
         let id = pane.id;
         Self {
             active: id,
             panes: vec![pane],
             root: Node::Leaf(id),
             manual_title: None,
+            profile,
         }
     }
 

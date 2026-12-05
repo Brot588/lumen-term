@@ -7,3 +7,5 @@ cursor_shape = "bar"
 cursor_blink = false
 tab_bar = true
 
+# 默认配置：pwsh | powershell | cmd | wsl:Ubuntu
+default_profile = "pwsh"

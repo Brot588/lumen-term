@@ -23,6 +23,8 @@ pub struct TabState {
     pub panes: Vec<PaneState>,
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -147,6 +149,7 @@ mod tests {
                     cwd: Some("C:/code".into()),
                 }],
                 title: Some("build".into()),
+                profile: Some("pwsh".into()),
             }],
         };
         let text = serde_json::to_string(&state).unwrap();

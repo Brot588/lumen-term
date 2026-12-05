@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.7 — 终端配置与 WSL
+
+- 新增配置（Profile）系统：PowerShell 7 / Windows PowerShell / cmd / 自动检测的 WSL 发行版。
+- 点击标签栏 `+` 弹出配置菜单，按配置新建标签；`Ctrl+Shift+T` 仍用默认配置。
+- 每个标签记住自己的配置，写入 state，重启后恢复。
+- `default_profile = "wsl:Ubuntu"` 可指定默认配置；设置面板「默认配置」可循环切换。
+- WSL 标签启动 `wsl.exe -d <发行版>`，不传 Windows cwd。
+
 ## 1.0.6 — 内置极光壁纸
 
 - 新增默认壁纸 `assets/wallpaper.jpg`（深色极光 + 山湖反射，程序内置，不依赖系统壁纸）。
@@ -124,6 +132,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 

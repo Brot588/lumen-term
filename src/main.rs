@@ -149,6 +149,122 @@ struct TabMenu {
 const THEMES: [&str; 5] = ["catppuccin", "tokyonight", "nord", "gruvbox", "dracula"];
 const CURSORS: [&str; 3] = ["block", "bar", "underline"];
 
+#[derive(Clone, Debug)]
+struct Profile {
+    id: String,
+    name: String,
+    program: PathBuf,
+    args: Vec<String>,
+}
+
+fn decode_wsl_output(bytes: &[u8]) -> String {
+    let zeros = bytes.iter().filter(|b| **b == 0).count();
+    if bytes.len() >= 4 && zeros * 4 >= bytes.len() {
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        String::from_utf16_lossy(&units)
+            .trim_start_matches('\u{feff}')
+            .to_string()
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+}
+
+fn find_on_path(exe: &str) -> Option<PathBuf> {
+    let output = std::process::Command::new("where.exe")
+        .arg(exe)
+        .output()
+        .ok()?;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let path = PathBuf::from(line.trim());
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn detect_profiles() -> Vec<Profile> {
+    let mut out = Vec::new();
+    let mut push = |id: &str, name: &str, program: &str, args: &[&str]| {
+        let path = PathBuf::from(program);
+        if path.is_file() {
+            out.push(Profile {
+                id: id.to_string(),
+                name: name.to_string(),
+                program: path,
+                args: args.iter().map(|a| a.to_string()).collect(),
+            });
+        }
+    };
+    let pwsh = {
+        let fixed = PathBuf::from("C:/Program Files/PowerShell/7/pwsh.exe");
+        if fixed.is_file() {
+            Some(fixed)
+        } else {
+            find_on_path("pwsh.exe").or_else(|| {
+                std::env::var_os("LOCALAPPDATA")
+                    .map(PathBuf::from)
+                    .map(|p| p.join("Microsoft/WindowsApps/pwsh.exe"))
+                    .filter(|p| p.is_file())
+            })
+        }
+    };
+    if let Some(path) = pwsh {
+        push("pwsh", "PowerShell 7", path.to_string_lossy().as_ref(), &[]);
+    }
+    push(
+        "powershell",
+        "Windows PowerShell",
+        "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+        &[],
+    );
+    push("cmd", "命令提示符", "C:/Windows/System32/cmd.exe", &[]);
+
+    let wsl = PathBuf::from("C:/Windows/System32/wsl.exe");
+    if wsl.is_file() {
+        if let Ok(output) = std::process::Command::new(&wsl).args(["-l", "-q"]).output() {
+            let text = decode_wsl_output(&output.stdout);
+            let mut any = false;
+            for line in text.lines() {
+                let name = line
+                    .trim()
+                    .trim_matches(|c| c == '\0' || c == '\u{feff}')
+                    .trim();
+                if name.is_empty()
+                    || name.len() > 48
+                    || !name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+                {
+                    continue;
+                }
+                if out.iter().any(|p| p.id == format!("wsl:{name}")) {
+                    continue;
+                }
+                any = true;
+                out.push(Profile {
+                    id: format!("wsl:{name}"),
+                    name: format!("WSL · {name}"),
+                    program: wsl.clone(),
+                    args: vec!["-d".to_string(), name.to_string()],
+                });
+            }
+            if !any {
+                out.push(Profile {
+                    id: "wsl:default".to_string(),
+                    name: "WSL 默认发行版".to_string(),
+                    program: wsl.clone(),
+                    args: Vec::new(),
+                });
+            }
+        }
+    }
+    out
+}
+
 struct App {
     tabs: Vec<Tab>,
     active_tab: usize,
@@ -198,6 +314,11 @@ struct App {
     config_mtime: Option<std::time::SystemTime>,
     last_config_check: f64,
     cli: Args,
+    profiles: Vec<Profile>,
+    default_profile: String,
+    new_menu: Option<Pos2>,
+    new_menu_items: Vec<(Rect, usize)>,
+    new_menu_box: Rect,
     cursor_shape: CursorStyle,
     cursor_blink: bool,
     pane_menu: Option<PaneMenu>,
@@ -250,6 +371,32 @@ impl App {
         if settings.acrylic && !accent_ok {
             eprintln!("lumen: acrylic unavailable, falling back to opaque background");
         }
+
+        let mut profiles = detect_profiles();
+        if let Some(shell) = &settings.shell {
+            let path = PathBuf::from(shell);
+            if path.is_file() && !profiles.iter().any(|p| p.program == path) {
+                profiles.push(Profile {
+                    id: "custom".to_string(),
+                    name: "自定义 Shell".to_string(),
+                    program: path,
+                    args: Vec::new(),
+                });
+            }
+        }
+        if profiles.is_empty() {
+            profiles.push(Profile {
+                id: "default".to_string(),
+                name: "系统默认".to_string(),
+                program: PathBuf::new(),
+                args: Vec::new(),
+            });
+        }
+        let default_profile = if profiles.iter().any(|p| p.id == settings.default_profile) {
+            settings.default_profile.clone()
+        } else {
+            profiles[0].id.clone()
+        };
 
         let mut app = Self {
             tabs: Vec::new(),
@@ -311,6 +458,11 @@ impl App {
                 .and_then(|m| m.modified().ok()),
             last_config_check: 0.0,
             cli,
+            profiles,
+            default_profile,
+            new_menu: None,
+            new_menu_items: Vec::new(),
+            new_menu_box: Rect::NOTHING,
             cursor_shape: parse_cursor(&settings.cursor_shape),
             cursor_blink: settings.cursor_blink,
             pane_menu: None,
@@ -363,18 +515,30 @@ impl App {
                 let mut panes = Vec::new();
                 for id in &ids {
                     let cwd = panes_cwd.get(id).cloned().flatten();
-                    panes.push(app.spawn_pane_with_id(&cc.egui_ctx, *id, 120, 34, cwd));
+                    panes.push(app.spawn_pane_with_id(
+                        &cc.egui_ctx,
+                        *id,
+                        120,
+                        34,
+                        ts.profile.as_deref(),
+                        cwd,
+                    ));
                 }
                 let active = if ids.contains(&ts.active) {
                     ts.active
                 } else {
                     ids[0]
                 };
+                let profile = ts
+                    .profile
+                    .clone()
+                    .or_else(|| Some(app.default_profile.clone()));
                 app.tabs.push(Tab {
                     panes,
                     root: ts.tree,
                     active,
                     manual_title: ts.title,
+                    profile,
                 });
             }
             if !app.tabs.is_empty() {
@@ -383,7 +547,8 @@ impl App {
         }
         if app.tabs.is_empty() {
             let pane = app.spawn_pane(&cc.egui_ctx, 120, 34);
-            app.tabs.push(Tab::new(pane));
+            let profile = Some(app.default_profile.clone());
+            app.tabs.push(Tab::new(pane, profile));
         }
         // The initial command only applies to the first pane.
         app.opts.run = None;
@@ -431,6 +596,17 @@ impl App {
     }
 
     fn spawn_pane(&mut self, ctx: &egui::Context, cols: usize, rows: usize) -> Pane {
+        let profile = self.default_profile.clone();
+        self.spawn_pane_profile(ctx, cols, rows, Some(profile))
+    }
+
+    fn spawn_pane_profile(
+        &mut self,
+        ctx: &egui::Context,
+        cols: usize,
+        rows: usize,
+        profile: Option<String>,
+    ) -> Pane {
         let id = self.next_id;
         self.next_id += 1;
         let cwd = self
@@ -438,7 +614,7 @@ impl App {
             .get(self.active_tab)
             .and_then(|t| t.pane(t.active))
             .and_then(|p| p.term.cwd.clone());
-        self.spawn_pane_with_id(ctx, id, cols, rows, cwd)
+        self.spawn_pane_with_id(ctx, id, cols, rows, profile.as_deref(), cwd)
     }
 
     fn spawn_pane_with_id(
@@ -447,9 +623,19 @@ impl App {
         id: u64,
         cols: usize,
         rows: usize,
+        profile: Option<&str>,
         cwd: Option<String>,
     ) -> Pane {
         self.next_id = self.next_id.max(id + 1);
+        let profile = profile
+            .and_then(|id| self.profiles.iter().find(|p| p.id == id))
+            .or_else(|| self.profiles.iter().find(|p| p.id == self.default_profile));
+        let shell = profile
+            .as_ref()
+            .filter(|p| !p.program.as_os_str().is_empty())
+            .map(|p| p.program.to_string_lossy().into_owned())
+            .or_else(|| self.opts.shell.clone());
+        let args = profile.as_ref().map(|p| p.args.clone()).unwrap_or_default();
         let wake_ctx = ctx.clone();
         Pane::spawn(
             id,
@@ -457,7 +643,8 @@ impl App {
             rows,
             self.opts.no_profile,
             self.opts.run.clone(),
-            self.opts.shell.clone(),
+            shell,
+            args,
             cwd,
             move || wake_ctx.request_repaint(),
         )
@@ -516,6 +703,7 @@ impl App {
                         })
                         .collect(),
                     title: t.manual_title.clone(),
+                    profile: t.profile.clone(),
                 })
                 .collect(),
         }
@@ -612,6 +800,56 @@ impl App {
         match action {
             BarMenuAction::NewTab => self.new_tab(ctx),
             BarMenuAction::ToggleBar => self.toggle_tab_bar(ctx),
+        }
+    }
+
+    fn paint_new_menu(&mut self, ctx: &egui::Context, painter: &egui::Painter, rect: Rect) {
+        self.new_menu_items.clear();
+        let Some(mut pos) = self.new_menu else {
+            self.new_menu_box = Rect::NOTHING;
+            return;
+        };
+        let w = 250.0;
+        let h = self.profiles.len() as f32 * 30.0 + 10.0;
+        pos.x = pos.x.min(rect.right() - w - 8.0).max(rect.left() + 8.0);
+        pos.y = pos.y.min(rect.bottom() - h - 8.0).max(rect.top() + 8.0);
+        let box_rect = Rect::from_min_size(pos, Vec2::new(w, h));
+        self.new_menu_box = box_rect;
+        painter.rect_filled(
+            box_rect,
+            9.0,
+            Color32::from_rgba_unmultiplied(18, 18, 26, 247),
+        );
+        painter.rect_stroke(
+            box_rect,
+            9.0,
+            Stroke::new(1.0_f32, Color32::from_white_alpha(30)),
+        );
+        let hover = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
+        for (i, profile) in self.profiles.iter().enumerate() {
+            let r = Rect::from_min_size(
+                Pos2::new(
+                    box_rect.left() + 4.0,
+                    box_rect.top() + 5.0 + 30.0 * i as f32,
+                ),
+                Vec2::new(w - 8.0, 28.0),
+            );
+            if r.contains(hover) {
+                painter.rect_filled(r, 5.0, Color32::from_white_alpha(14));
+            }
+            let label = if profile.id == self.default_profile {
+                format!("{}  ·  默认", profile.name)
+            } else {
+                profile.name.clone()
+            };
+            painter.text(
+                Pos2::new(r.left() + 10.0, r.center().y),
+                Align2::LEFT_CENTER,
+                label,
+                FontId::proportional(12.5),
+                Color32::from_rgb(0xd8, 0xde, 0xe9),
+            );
+            self.new_menu_items.push((r, i));
         }
     }
 
@@ -820,7 +1058,8 @@ impl App {
             (p.cols, p.rows)
         };
         let pane = self.spawn_pane(ctx, cols, rows);
-        self.tabs.push(Tab::new(pane));
+        let profile = Some(self.default_profile.clone());
+        self.tabs.push(Tab::new(pane, profile));
         self.active_tab = self.tabs.len() - 1;
         if self.tab_bar_hidden {
             self.tab_bar_hidden = false;
@@ -830,12 +1069,28 @@ impl App {
         self.save_state();
     }
 
+    fn new_tab_with_profile(&mut self, ctx: &egui::Context, profile: usize) {
+        let Some(profile) = self.profiles.get(profile).map(|p| p.id.clone()) else {
+            self.new_tab(ctx);
+            return;
+        };
+        let (cols, rows) = {
+            let p = self.active_pane();
+            (p.cols, p.rows)
+        };
+        let pane = self.spawn_pane_profile(ctx, cols, rows, Some(profile.clone()));
+        self.tabs.push(Tab::new(pane, Some(profile)));
+        self.active_tab = self.tabs.len() - 1;
+        self.save_state();
+    }
+
     fn split_active(&mut self, ctx: &egui::Context, dir: Dir) {
         let (cols, rows) = {
             let p = self.active_pane();
             (p.cols / 2, p.rows / 2)
         };
-        let pane = self.spawn_pane(ctx, cols.max(20), rows.max(6));
+        let profile = self.tabs[self.active_tab].profile.clone();
+        let pane = self.spawn_pane_profile(ctx, cols.max(20), rows.max(6), profile);
         let tab = self.active_tab_mut();
         tab.split_active(dir, pane);
         self.save_state();
@@ -863,6 +1118,17 @@ impl App {
         else {
             return;
         };
+        let profile = self.tabs[self.active_tab]
+            .profile
+            .as_deref()
+            .and_then(|pid| self.profiles.iter().find(|p| p.id == pid))
+            .cloned();
+        let shell = profile
+            .as_ref()
+            .filter(|p| !p.program.as_os_str().is_empty())
+            .map(|p| p.program.to_string_lossy().into_owned())
+            .or_else(|| self.opts.shell.clone());
+        let args = profile.as_ref().map(|p| p.args.clone()).unwrap_or_default();
         let wake_ctx = ctx.clone();
         let pane = Pane::spawn(
             id,
@@ -870,7 +1136,8 @@ impl App {
             rows,
             self.opts.no_profile,
             None,
-            self.opts.shell.clone(),
+            shell,
+            args,
             cwd,
             move || wake_ctx.request_repaint(),
         );
@@ -1009,6 +1276,17 @@ impl App {
         let events = ctx.input(|i| i.events.clone());
 
         for event in events {
+            if self.new_menu.is_some() {
+                if let egui::Event::Key {
+                    key, pressed: true, ..
+                } = &event
+                {
+                    if *key == egui::Key::Escape {
+                        self.new_menu = None;
+                        continue;
+                    }
+                }
+            }
             if self.bar_menu.is_some() {
                 if let egui::Event::Key {
                     key, pressed: true, ..
@@ -1457,6 +1735,26 @@ impl App {
             return;
         }
 
+        if self.new_menu.is_some() {
+            if pointer.primary_pressed() {
+                if let Some((_, index)) = self.new_menu_items.iter().find(|(r, _)| r.contains(pos))
+                {
+                    let index = *index;
+                    self.new_menu = None;
+                    self.new_tab_with_profile(ctx, index);
+                    return;
+                }
+                if !self.new_menu_box.contains(pos) {
+                    self.new_menu = None;
+                }
+                return;
+            }
+            if pointer.secondary_pressed() {
+                self.new_menu = None;
+            }
+            return;
+        }
+
         if self.bar_menu.is_some() {
             if pointer.primary_pressed() {
                 if let Some((_, action)) = self.bar_menu_items.iter().find(|(r, _)| r.contains(pos))
@@ -1525,7 +1823,13 @@ impl App {
             return;
         }
         if self.plus_rect.contains(pos) && pointer.primary_pressed() {
-            self.new_tab(ctx);
+            self.new_menu = Some(Pos2::new(
+                self.plus_rect.left(),
+                self.plus_rect.bottom() + 4.0,
+            ));
+            self.bar_menu = None;
+            self.tab_menu = None;
+            self.pane_menu = None;
             return;
         }
 
@@ -1826,6 +2130,7 @@ impl App {
         }
         self.paint_tab_menu(ctx, &painter, rect);
         self.paint_bar_menu(ctx, &painter, rect);
+        self.paint_new_menu(ctx, &painter, rect);
         self.paint_pane_menu(ctx, &painter, rect);
 
         if let Some((_, url)) = self.links.iter().find(|(r, _)| r.contains(hover)) {
@@ -2150,24 +2455,17 @@ impl App {
                 self.save_config(now);
             }
             SettingsAction::ShellCycle => {
-                let mut choices: Vec<Option<String>> = vec![None];
-                for path in [
-                    "C:/Program Files/PowerShell/7/pwsh.exe",
-                    "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
-                    "C:/Windows/System32/cmd.exe",
-                ] {
-                    if std::path::Path::new(path).is_file() {
-                        choices.push(Some(path.to_string()));
-                    }
+                if !self.profiles.is_empty() {
+                    let current = self
+                        .profiles
+                        .iter()
+                        .position(|p| p.id == self.default_profile)
+                        .unwrap_or(0);
+                    let next = (current + 1) % self.profiles.len();
+                    self.default_profile = self.profiles[next].id.clone();
+                    self.note("默认配置已切换：新标签生效", now);
+                    self.save_config(now);
                 }
-                let current = choices
-                    .iter()
-                    .position(|c| c.as_deref() == self.opts.shell.as_deref())
-                    .unwrap_or(0);
-                let next = choices[(current + 1) % choices.len()].clone();
-                self.opts.shell = next;
-                self.note("Shell 已切换：新标签生效", now);
-                self.save_config(now);
             }
             SettingsAction::Cursor(i) => {
                 self.cursor_shape = match i {
@@ -2233,6 +2531,11 @@ impl App {
         } else {
             text = remove_key(&text, "shell");
         }
+        text = upsert_key(
+            &text,
+            "default_profile",
+            &toml_string(&self.default_profile),
+        );
         text = upsert_key(
             &text,
             "background",
@@ -2596,11 +2899,10 @@ impl App {
 
         row(486.0, "Shell");
         let shell_name = self
-            .opts
-            .shell
-            .as_deref()
-            .and_then(|p| std::path::Path::new(p).file_name())
-            .and_then(|n| n.to_str())
+            .profiles
+            .iter()
+            .find(|p| p.id == self.default_profile)
+            .map(|p| p.name.as_str())
             .unwrap_or("默认");
         let shell = Rect::from_min_size(
             Pos2::new(panel.left() + 110.0, panel.top() + 472.0 * k),
@@ -2609,7 +2911,7 @@ impl App {
         settings_button(
             painter,
             shell,
-            &format!("Shell：{shell_name}"),
+            &format!("默认配置：{shell_name}"),
             false,
             hover,
             &mut self.settings_actions,
@@ -4082,6 +4384,9 @@ fn merge_settings(cfg: &Config, args: &Args) -> Settings {
     if let Some(v) = cfg.padding {
         s.padding = (v as f32).clamp(0.0, 40.0);
     }
+    if let Some(v) = &cfg.default_profile {
+        s.default_profile = v.clone();
+    }
 
     if let Some(name) = args.theme.as_deref().or(cfg.theme.as_deref()) {
         if let Some(p) = config::theme(name) {
@@ -4283,6 +4588,24 @@ impl eframe::App for App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detected_profiles_have_clean_names() {
+        for profile in detect_profiles() {
+            assert!(!profile.name.is_empty());
+            assert!(!profile.name.contains('\0'));
+            assert!(!profile.name.to_ascii_lowercase().contains("http"));
+        }
+    }
+
+    #[test]
+    fn decodes_utf16_wsl_output() {
+        let bytes: Vec<u8> = "Ubuntu\r\n"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        assert_eq!(decode_wsl_output(&bytes), "Ubuntu\r\n");
+    }
 
     #[test]
     fn toml_upsert_preserves_comments() {

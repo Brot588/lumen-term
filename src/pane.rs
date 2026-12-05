@@ -41,6 +41,7 @@ impl Pane {
         no_profile: bool,
         run: Option<String>,
         shell: Option<String>,
+        shell_args: Vec<String>,
         cwd: Option<String>,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
@@ -50,6 +51,7 @@ impl Pane {
             no_profile,
             run,
             shell,
+            &shell_args,
             cwd,
             wake,
         ) {

@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **项目仍在开发中，功能和配置可能随时变化，请谨慎使用。**
-> 当前版本 1.0.6，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
+> 当前版本 1.0.7，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
 
 一个用 Rust 写的小型终端模拟器，Windows 优先：**多标签、可拖动分屏、无边框、壁纸或 Acrylic 背景、真彩色、中文输入、TOML 配置**。
 
@@ -138,6 +138,23 @@ $env:LUMEN_STATE_DIR = "D:\DSH\lumen-term\.state"
 
 重复启动 `lumen.exe` 不会开第二个窗口，而是聚焦已有窗口（写配置不会互相覆盖）。
 需要多开时设置环境变量 `LUMEN_MULTI_INSTANCE=1`。
+
+## 终端配置（Profiles）
+
+点击标签栏的 `+` 会弹出配置菜单，可以直接选择：
+
+- PowerShell 7
+- Windows PowerShell
+- 命令提示符
+- 已安装的 WSL 发行版（如 Ubuntu，启动 `wsl.exe -d Ubuntu`）
+
+`Ctrl+Shift+T` 使用默认配置；默认值写在 `lumen.toml`：
+
+```toml
+default_profile = "pwsh"       # 或 "wsl:Ubuntu" / "cmd"
+```
+
+每个标签会记住自己的配置，重启后按原配置恢复；设置面板里的「默认配置」可以循环切换。
 
 ## 设置面板
 
@@ -283,6 +300,7 @@ cargo test
 ## License
 
 MIT
+
 
 
 

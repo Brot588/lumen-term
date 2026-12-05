@@ -24,6 +24,7 @@ impl Session {
         no_profile: bool,
         initial: Option<String>,
         shell_override: Option<String>,
+        shell_args: &[String],
         cwd: Option<String>,
         wake: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
@@ -66,14 +67,21 @@ impl Session {
             cmd.arg("-NoExit");
             cmd.arg("-Command");
             cmd.arg(init);
+        } else {
+            for arg in shell_args {
+                cmd.arg(arg);
+            }
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "Lumen");
-        if let Some(dir) = cwd {
-            cmd.cwd(dir);
-        } else if let Some(home) = std::env::var_os("USERPROFILE") {
-            cmd.cwd(home);
+        let is_wsl = shell.to_ascii_lowercase().ends_with("wsl.exe");
+        if !is_wsl {
+            if let Some(dir) = cwd {
+                cmd.cwd(dir);
+            } else if let Some(home) = std::env::var_os("USERPROFILE") {
+                cmd.cwd(home);
+            }
         }
 
         let child = pair.slave.spawn_command(cmd).map_err(to_io)?;
