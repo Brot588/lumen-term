@@ -93,7 +93,6 @@ enum SettingsAction {
     FontUp,
     FontDown,
     Cursor(usize),
-    BgChooseFile,
     DimUp,
     DimDown,
     ToggleBar,
@@ -2507,15 +2506,23 @@ impl App {
                 self.save_config(now);
             }
             SettingsAction::BgWallpaper => {
-                let was_acrylic = self.acrylic;
-                self.bg = load_background(ctx, &PathBuf::from("desktop"));
-                self.bg_path = Some(PathBuf::from("desktop"));
-                self.bg_mode = BgMode::Wallpaper;
-                self.acrylic = false;
-                if was_acrylic {
-                    self.note("已切到壁纸；Acrylic 模糊下次启动完全移除", now);
+                let current = self
+                    .bg_path
+                    .as_ref()
+                    .filter(|p| p.is_file())
+                    .cloned()
+                    .or_else(desktop_wallpaper);
+                if let Some(path) = pick_image_file(self.hwnd, current.as_deref()) {
+                    let was_acrylic = self.acrylic;
+                    self.bg = load_background(ctx, &path);
+                    self.bg_path = Some(path);
+                    self.bg_mode = BgMode::Wallpaper;
+                    self.acrylic = false;
+                    if was_acrylic {
+                        self.note("已切到壁纸；Acrylic 模糊下次启动完全移除", now);
+                    }
+                    self.save_config(now);
                 }
-                self.save_config(now);
             }
             SettingsAction::BgAcrylic => {
                 self.bg_path = None;
@@ -2533,15 +2540,7 @@ impl App {
                 install_fonts(ctx, &self.font_paths);
                 self.save_config(now);
             }
-            SettingsAction::BgChooseFile => {
-                if let Some(path) = pick_image_file(self.hwnd) {
-                    self.bg = load_background(ctx, &path);
-                    self.bg_path = Some(path);
-                    self.bg_mode = BgMode::Wallpaper;
-                    self.acrylic = false;
-                    self.save_config(now);
-                }
-            }
+
             SettingsAction::DimUp => {
                 if self.bg_mode == BgMode::Acrylic {
                     self.acrylic_fill = self.acrylic_fill.saturating_add(10).min(230);
@@ -2836,14 +2835,13 @@ impl App {
         for (i, (label, action)) in [
             ("深色", SettingsAction::BgDark),
             ("Lumen", SettingsAction::BgLumen),
-            ("桌面", SettingsAction::BgWallpaper),
-            ("图片…", SettingsAction::BgChooseFile),
+            ("壁纸…", SettingsAction::BgWallpaper),
             ("Acrylic", SettingsAction::BgAcrylic),
         ]
         .iter()
         .enumerate()
         {
-            let btn_w = ((w - 140.0 - 32.0) / 5.0).max(64.0);
+            let btn_w = ((w - 140.0 - 24.0) / 4.0).max(80.0);
             let r = Rect::from_min_size(
                 Pos2::new(
                     panel.left() + 110.0 + (btn_w + 8.0) * i as f32,
@@ -2855,7 +2853,6 @@ impl App {
                 SettingsAction::BgDark => self.bg_mode == BgMode::Dark,
                 SettingsAction::BgLumen => self.bg_mode == BgMode::Lumen,
                 SettingsAction::BgWallpaper => self.bg_mode == BgMode::Wallpaper,
-                SettingsAction::BgChooseFile => false,
                 _ => self.bg_mode == BgMode::Acrylic,
             };
             settings_button(
@@ -4288,7 +4285,7 @@ fn load_background(ctx: &egui::Context, path: &PathBuf) -> Option<TextureHandle>
 }
 
 #[cfg(windows)]
-fn pick_image_file(owner: isize) -> Option<PathBuf> {
+fn pick_image_file(owner: isize, initial: Option<&std::path::Path>) -> Option<PathBuf> {
     #[repr(C)]
     struct OpenFileNameW {
         struct_size: u32,
@@ -4327,6 +4324,24 @@ fn pick_image_file(owner: isize) -> Option<PathBuf> {
         .chain(std::iter::once(0))
         .collect();
     let mut buffer = [0u16; 1024];
+    let mut initial_dir: Option<Vec<u16>> = None;
+    if let Some(path) = initial {
+        let text: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .take(buffer.len() - 2)
+            .collect();
+        buffer[..text.len()].copy_from_slice(&text);
+        if let Some(parent) = path.parent() {
+            initial_dir = Some(
+                parent
+                    .to_string_lossy()
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect(),
+            );
+        }
+    }
     let mut ofn = OpenFileNameW {
         struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
         owner,
@@ -4339,7 +4354,9 @@ fn pick_image_file(owner: isize) -> Option<PathBuf> {
         max_file: buffer.len() as u32,
         file_title: std::ptr::null_mut(),
         max_file_title: 0,
-        initial_dir: std::ptr::null(),
+        initial_dir: initial_dir
+            .as_ref()
+            .map_or(std::ptr::null(), |d| d.as_ptr()),
         title: title.as_ptr(),
         flags: 0x0000_1000 | 0x0000_0800 | 0x0008_0000 | 0x0000_0008,
         file_offset: 0,
@@ -4363,7 +4380,7 @@ fn pick_image_file(owner: isize) -> Option<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn pick_image_file(_owner: isize) -> Option<PathBuf> {
+fn pick_image_file(_owner: isize, _initial: Option<&std::path::Path>) -> Option<PathBuf> {
     None
 }
 
