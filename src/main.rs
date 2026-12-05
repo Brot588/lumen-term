@@ -1549,7 +1549,7 @@ impl App {
                         self.active_pane_mut().send(bytes);
                     }
                 }
-                egui::Event::MouseWheel { delta, .. } => {
+                egui::Event::MouseWheel { unit, delta, .. } => {
                     let pos = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
                     if let Some(id) = pane_at(&self.pane_rects, pos) {
                         let shift = ctx.input(|i| i.modifiers.shift);
@@ -1577,7 +1577,16 @@ impl App {
                             self.send_mouse_event(id, cell, button, false, false, true);
                             continue;
                         }
-                        let lines = (delta.y / 40.0).round() as isize;
+                        let lines = match unit {
+                            egui::MouseWheelUnit::Line => delta.y.round() as isize,
+                            egui::MouseWheelUnit::Page => (delta.y * 3.0).round() as isize,
+                            egui::MouseWheelUnit::Point => (delta.y / 40.0).round() as isize,
+                        };
+                        let lines = if lines == 0 && delta.y != 0.0 {
+                            delta.y.signum() as isize
+                        } else {
+                            lines
+                        };
                         if lines != 0 {
                             if let Some(p) = self.tabs[self.active_tab].pane_mut(id) {
                                 p.term.scroll(lines * 3);

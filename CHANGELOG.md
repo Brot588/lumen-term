@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.13 — 滚轮历史
+
+- 修复滚轮无法翻历史：egui 在 Windows 上给的是 Line 单位（±1/格），旧代码除以 40 后四舍五入成 0。
+- 现在按 `MouseWheelUnit::{Line, Page, Point}` 分别换算，滚轮一格翻 3 行。
+- 滚轮在鼠标上报模式下仍然发给程序（vim/htop），Shift+滚轮走 Lumen 历史。
+
 ## 1.0.12 — WSL 家目录与边框接缝
 
 - WSL 配置启动时查询 `$HOME`，通过 `--cd /home/<user>` 进入 Linux 家目录，不再从 `/mnt/c/Users/...` 开始。
@@ -161,6 +167,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 
