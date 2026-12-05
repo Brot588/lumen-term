@@ -13,6 +13,8 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_families: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
@@ -43,7 +45,7 @@ pub struct Config {
 /// Fully resolved startup settings (config + CLI merged).
 pub struct Settings {
     pub font_size: f32,
-    pub font_path: Option<PathBuf>,
+    pub font_paths: Vec<PathBuf>,
     pub background: Option<PathBuf>,
     pub acrylic: bool,
     pub acrylic_tint: u8,
@@ -64,7 +66,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             font_size: 15.0,
-            font_path: None,
+            font_paths: Vec::new(),
             background: None,
             acrylic: false,
             acrylic_tint: 0x40,

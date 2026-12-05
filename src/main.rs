@@ -22,7 +22,7 @@ mod pty;
 mod state;
 mod term;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use eframe::egui;
 use egui::{
@@ -183,7 +183,7 @@ struct App {
     bar_menu_box: Rect,
     menu_items: Vec<(Rect, TabMenuAction)>,
     menu_box: Rect,
-    font_path: Option<PathBuf>,
+    font_paths: Vec<PathBuf>,
     bg_path: Option<PathBuf>,
     config_path: Option<PathBuf>,
     config_mtime: Option<std::time::SystemTime>,
@@ -229,7 +229,7 @@ impl App {
         if std::env::var_os("LUMEN_CRASH_TEST").is_some() {
             panic!("LUMEN_CRASH_TEST");
         }
-        install_fonts(&cc.egui_ctx, settings.font_path.as_deref());
+        install_fonts(&cc.egui_ctx, &settings.font_paths);
         let accent_ok = settings.acrylic && enable_acrylic(cc, settings.acrylic_tint);
         if settings.acrylic && !accent_ok {
             eprintln!("lumen: acrylic unavailable, falling back to opaque background");
@@ -285,7 +285,7 @@ impl App {
             bar_menu_box: Rect::NOTHING,
             menu_items: Vec::new(),
             menu_box: Rect::NOTHING,
-            font_path: settings.font_path.clone(),
+            font_paths: settings.font_paths.clone(),
             bg_path: settings.background.clone(),
             config_path: settings.config_path.clone(),
             config_mtime: settings
@@ -372,10 +372,10 @@ impl App {
 
     fn apply_config(&mut self, ctx: &egui::Context, cfg: &Config) {
         let s = merge_settings(cfg, &self.cli);
-        if s.font_size != self.font_size || s.font_path != self.font_path {
-            install_fonts(ctx, s.font_path.as_deref());
+        if s.font_size != self.font_size || s.font_paths != self.font_paths {
+            install_fonts(ctx, &s.font_paths);
             self.font_size = s.font_size;
-            self.font_path = s.font_path;
+            self.font_paths = s.font_paths;
         }
         self.palette = s.palette;
         if s.background != self.bg_path {
@@ -1890,12 +1890,12 @@ impl App {
             }
             SettingsAction::FontUp => {
                 self.font_size = (self.font_size + 1.0).clamp(8.0, 40.0);
-                install_fonts(ctx, self.font_path.as_deref());
+                install_fonts(ctx, &self.font_paths);
                 self.save_config(now);
             }
             SettingsAction::FontDown => {
                 self.font_size = (self.font_size - 1.0).clamp(8.0, 40.0);
-                install_fonts(ctx, self.font_path.as_deref());
+                install_fonts(ctx, &self.font_paths);
                 self.save_config(now);
             }
             SettingsAction::Cursor(i) => {
@@ -3017,24 +3017,39 @@ fn chrome_pill(rect: Rect) -> Rect {
     )
 }
 
-fn install_fonts(ctx: &egui::Context, custom: Option<&Path>) {
+fn install_fonts(ctx: &egui::Context, custom: &[PathBuf]) {
     let mut fonts = egui::FontDefinitions::default();
 
-    let mono_bytes = custom.and_then(|p| std::fs::read(p).ok()).or_else(|| {
-        read_first(&[
-            "C:/Windows/Fonts/CascadiaMono.ttf",
-            "C:/Windows/Fonts/consola.ttf",
-        ])
-    });
-    if let Some(bytes) = mono_bytes {
+    let mut added = 0usize;
+    for (i, path) in custom.iter().enumerate() {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        let name = format!("lumen-mono-{i}");
         fonts
             .font_data
-            .insert("lumen-mono".to_owned(), egui::FontData::from_owned(bytes));
+            .insert(name.clone(), egui::FontData::from_owned(bytes));
         fonts
             .families
             .entry(FontFamily::Monospace)
             .or_default()
-            .insert(0, "lumen-mono".to_owned());
+            .insert(added, name);
+        added += 1;
+    }
+    if added == 0 {
+        if let Some(bytes) = read_first(&[
+            "C:/Windows/Fonts/CascadiaMono.ttf",
+            "C:/Windows/Fonts/consola.ttf",
+        ]) {
+            fonts
+                .font_data
+                .insert("lumen-mono".to_owned(), egui::FontData::from_owned(bytes));
+            fonts
+                .families
+                .entry(FontFamily::Monospace)
+                .or_default()
+                .insert(0, "lumen-mono".to_owned());
+        }
     }
 
     if let Some(bytes) = read_first(&["C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf"]) {
@@ -3055,7 +3070,6 @@ fn install_fonts(ctx: &egui::Context, custom: Option<&Path>) {
 
     ctx.set_fonts(fonts);
 }
-
 fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
     for p in paths {
         if let Ok(bytes) = std::fs::read(p) {
@@ -3501,11 +3515,26 @@ fn merge_settings(cfg: &Config, args: &Args) -> Settings {
     }
     s.font_size = s.font_size.clamp(8.0, 40.0);
 
-    s.font_path = args
-        .font_path
-        .clone()
-        .or_else(|| cfg.font_path.as_deref().map(PathBuf::from))
-        .or_else(|| cfg.font_family.as_deref().and_then(config::font_file));
+    let mut font_paths = Vec::new();
+    if let Some(path) = args.font_path.clone() {
+        font_paths.push(path);
+    } else if let Some(families) = cfg.font_families.as_ref() {
+        for name in families {
+            if let Some(path) = config::font_file(name) {
+                font_paths.push(path);
+            }
+        }
+    }
+    if font_paths.is_empty() {
+        if let Some(path) = cfg.font_path.as_deref() {
+            font_paths.push(PathBuf::from(path));
+        } else if let Some(family) = cfg.font_family.as_deref() {
+            if let Some(path) = config::font_file(family) {
+                font_paths.push(path);
+            }
+        }
+    }
+    s.font_paths = font_paths;
 
     s.background = args
         .bg

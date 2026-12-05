@@ -2,13 +2,15 @@
 
 > [!WARNING]
 > **项目仍在开发中，功能和配置可能随时变化，请谨慎使用。**
-> 当前版本 1.0.2，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
+> 当前版本 1.0.3，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
 
 一个用 Rust 写的小型终端模拟器，Windows 优先：**多标签、可拖动分屏、无边框、壁纸或 Acrylic 背景、真彩色、中文输入、TOML 配置**。
 
 ## 特性
 
 - **ConPTY 原生**：直接跑 PowerShell 7 / Windows PowerShell / cmd，交互式程序正常
+- **字体回退链**：`font_families = ["Cascadia Mono", "Consolas"]` 按顺序加载
+- **裸域名链接**：`example.com/path` 也能识别（带 TLD 白名单，避免把 `file.txt` 当链接）
 - **多标签**：`Ctrl+Shift+T` 新建，`Ctrl+Tab` 切换，拖拽排序、右键菜单/重命名
 - **搜索**：`Ctrl+F` 搜索当前窗格历史，实时高亮与跳转
 - **可拖动分屏**：上下 / 左右二分，拖动分隔条调整比例，双击恢复 50/50
@@ -249,6 +251,7 @@ cargo test
 ## License
 
 MIT
+
 
 
 

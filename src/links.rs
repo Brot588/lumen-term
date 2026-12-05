@@ -42,7 +42,16 @@ pub fn find_links(line: &[Cell]) -> Vec<Span> {
                 rest_bytes.len() >= pb.len() && rest_bytes[..pb.len()].eq_ignore_ascii_case(pb)
             });
         let Some(p) = prefix else {
-            i += 1;
+            if let Some(end) = bare_domain_end(&text, i) {
+                spans.push(Span {
+                    start: col_at[i],
+                    end: col_at[end - 1],
+                    url: format!("https://{}", &text[i..end]),
+                });
+                i = end;
+            } else {
+                i += 1;
+            }
             continue;
         };
         let mut end = i + p.len();
@@ -102,6 +111,99 @@ pub fn find_links(line: &[Cell]) -> Vec<Span> {
         }
     }
     spans
+}
+
+const TLDS: &[&str] = &[
+    "com", "org", "net", "io", "dev", "app", "ai", "cn", "co", "uk", "de", "jp", "fr", "info",
+    "xyz", "me", "sh", "tech", "cloud", "site", "page", "blog", "run", "tv", "gg", "so", "live",
+    "pro", "edu", "gov",
+];
+
+fn bare_domain_end(text: &str, i: usize) -> Option<usize> {
+    if i >= text.len() || !text.is_char_boundary(i) {
+        return None;
+    }
+    if let Some(prev) = text[..i].chars().next_back() {
+        if !(prev.is_whitespace() || "([<\"'".contains(prev)) {
+            return None;
+        }
+    }
+    let bytes = text.as_bytes();
+    if !bytes[i].is_ascii_alphanumeric() {
+        return None;
+    }
+    let mut j = i;
+    while j < bytes.len() {
+        let b = bytes[j];
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'.' {
+            j += 1;
+        } else {
+            break;
+        }
+    }
+    while j > i && bytes[j - 1] == b'.' {
+        j -= 1;
+    }
+    let domain = &text[i..j];
+    let dot = domain.rfind('.')?;
+
+    let tld = domain[dot + 1..].to_ascii_lowercase();
+    if !TLDS.contains(&tld.as_str()) {
+        return None;
+    }
+    let mut end = j;
+    if end < bytes.len() && bytes[end] == b'/' {
+        end += 1;
+        while end < bytes.len() {
+            let b = bytes[end];
+            let ok = b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'-' | b'.'
+                        | b'_'
+                        | b'~'
+                        | b':'
+                        | b'/'
+                        | b'?'
+                        | b'#'
+                        | b'&'
+                        | b'='
+                        | b'%'
+                        | b'+'
+                        | b'@'
+                        | b'['
+                        | b']'
+                        | b'!'
+                        | b'$'
+                        | b'\''
+                        | b'('
+                        | b')'
+                        | b'*'
+                        | b','
+                        | b';'
+                );
+            if !ok {
+                break;
+            }
+            end += 1;
+        }
+    }
+    while end > j {
+        let last = bytes[end - 1];
+        if matches!(
+            last,
+            b'.' | b',' | b';' | b':' | b'!' | b'?' | b')' | b']' | b'}' | b'\'' | b'"'
+        ) {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    if end > j {
+        Some(end)
+    } else {
+        None
+    }
 }
 
 pub fn open(url: &str) {
@@ -168,6 +270,18 @@ mod tests {
         let links = find_links(&line("中文输出 https://a.b/c"));
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].url, "https://a.b/c");
+    }
+
+    #[test]
+    fn finds_bare_domains() {
+        let links = find_links(&line("visit example.com/path now"));
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].url, "https://example.com/path");
+    }
+
+    #[test]
+    fn ignores_files_and_emails() {
+        assert!(find_links(&line("file.txt user@example.com")).is_empty());
     }
 
     #[test]
