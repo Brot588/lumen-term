@@ -1205,10 +1205,19 @@ impl App {
         if self.tabs.len() <= 1 {
             return;
         }
+        if index >= self.tabs.len() {
+            return;
+        }
         self.tabs.remove(index);
+        if index < self.active_tab {
+            self.active_tab -= 1;
+        }
         if self.active_tab >= self.tabs.len() {
             self.active_tab = self.tabs.len() - 1;
         }
+        self.tab_hits.clear();
+        self.tab_close_hits.clear();
+        self.plus_rect = Rect::NOTHING;
         self.save_state();
     }
 
@@ -2301,7 +2310,11 @@ impl App {
             .ctx()
             .input(|i| i.pointer.hover_pos())
             .unwrap_or(Pos2::ZERO);
+        let titles = self.tab_titles();
         for (i, r) in &self.tab_hits {
+            if *i >= titles.len() {
+                continue;
+            }
             let active = *i == self.active_tab;
             let bg = if active {
                 Color32::from_rgba_unmultiplied(255, 255, 255, 20)
@@ -2311,7 +2324,6 @@ impl App {
                 Color32::from_rgba_unmultiplied(255, 255, 255, 5)
             };
             painter.rect_filled(*r, 7.0, bg);
-            let titles = self.tab_titles();
             let title = &titles[*i];
             let max_chars = (((r.width() - 40.0) / 7.0).max(4.0)) as usize;
             let mut text: String = title.chars().take(max_chars).collect();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.18 — 关闭标签崩溃
+
+- 修复关闭任意标签后应用直接退出的严重 bug：`tab_hits` 还保留旧索引，绘制时访问已缩短的标题数组导致 panic（`index out of bounds: len is 1 but index is 1`）。
+- 关闭标签后清空 `tab_hits`/`tab_close_hits`，并正确调整 `active_tab`（关闭左侧标签时减一）。
+- 标签标题绘制增加索引保护。
+
 ## 1.0.17 — Powerline 箭头
 
 - Powerline 分隔符（U+E0B0/E0B1/E0B2/E0B3）改为按单元格坐标绘制矢量三角，不再受 Nerd Font 字形上下边界影响。
@@ -190,6 +196,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 
