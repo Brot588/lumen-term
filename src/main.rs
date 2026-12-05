@@ -1286,25 +1286,15 @@ impl App {
     }
 
     fn tab_titles(&self) -> Vec<String> {
-        let mut counts: Vec<(String, usize)> = Vec::new();
-        let mut out = Vec::new();
-        for tab in &self.tabs {
-            let base = tab
-                .manual_title
-                .clone()
-                .unwrap_or_else(|| tab.active_pane().title());
-            let n = if let Some(entry) = counts.iter_mut().find(|(b, _)| *b == base) {
-                entry.1 += 1;
-                entry.1
-            } else {
-                counts.push((base.clone(), 1));
-                1
-            };
-            out.push(if n > 1 { format!("{base} {n}") } else { base });
-        }
-        out
+        self.tabs
+            .iter()
+            .map(|tab| {
+                tab.manual_title
+                    .clone()
+                    .unwrap_or_else(|| tab.active_pane().title())
+            })
+            .collect()
     }
-
     fn compute_tab_bar(&mut self, rect: Rect) {
         self.tab_hits.clear();
         self.tab_close_hits.clear();
