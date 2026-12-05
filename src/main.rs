@@ -172,11 +172,21 @@ fn decode_wsl_output(bytes: &[u8]) -> String {
     }
 }
 
+#[cfg(windows)]
+fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = std::process::Command::new(program);
+    cmd.creation_flags(0x0800_0000);
+    cmd
+}
+
+#[cfg(not(windows))]
+fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    std::process::Command::new(program)
+}
+
 fn find_on_path(exe: &str) -> Option<PathBuf> {
-    let output = std::process::Command::new("where.exe")
-        .arg(exe)
-        .output()
-        .ok()?;
+    let output = hidden_command("where.exe").arg(exe).output().ok()?;
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let path = PathBuf::from(line.trim());
         if path.is_file() {
@@ -187,7 +197,7 @@ fn find_on_path(exe: &str) -> Option<PathBuf> {
 }
 
 fn wsl_home(program: &std::path::Path, distro: Option<&str>) -> Option<String> {
-    let mut cmd = std::process::Command::new(program);
+    let mut cmd = hidden_command(program);
     if let Some(distro) = distro {
         cmd.args(["-d", distro]);
     }
@@ -197,7 +207,7 @@ fn wsl_home(program: &std::path::Path, distro: Option<&str>) -> Option<String> {
     home.starts_with('/').then(|| home.to_string())
 }
 
-fn detect_profiles() -> Vec<Profile> {
+fn basic_profiles() -> Vec<Profile> {
     let mut out = Vec::new();
     let mut push = |id: &str, name: &str, program: &str, args: &[&str]| {
         let path = PathBuf::from(program);
@@ -233,10 +243,14 @@ fn detect_profiles() -> Vec<Profile> {
         &[],
     );
     push("cmd", "命令提示符", "C:/Windows/System32/cmd.exe", &[]);
+    out
+}
 
+fn wsl_profiles() -> Vec<Profile> {
+    let mut out: Vec<Profile> = Vec::new();
     let wsl = PathBuf::from("C:/Windows/System32/wsl.exe");
     if wsl.is_file() {
-        if let Ok(output) = std::process::Command::new(&wsl).args(["-l", "-q"]).output() {
+        if let Ok(output) = hidden_command(&wsl).args(["-l", "-q"]).output() {
             let text = decode_wsl_output(&output.stdout);
             let mut any = false;
             for line in text.lines() {
@@ -283,6 +297,13 @@ fn detect_profiles() -> Vec<Profile> {
             }
         }
     }
+    out
+}
+
+#[cfg(test)]
+fn detect_profiles() -> Vec<Profile> {
+    let mut out = basic_profiles();
+    out.extend(wsl_profiles());
     out
 }
 
@@ -336,6 +357,7 @@ struct App {
     last_config_check: f64,
     cli: Args,
     profiles: Vec<Profile>,
+    profile_rx: Option<std::sync::mpsc::Receiver<Vec<Profile>>>,
     default_profile: String,
     new_menu: Option<Pos2>,
     new_menu_items: Vec<(Rect, usize)>,
@@ -393,7 +415,7 @@ impl App {
             eprintln!("lumen: acrylic unavailable, falling back to opaque background");
         }
 
-        let mut profiles = detect_profiles();
+        let mut profiles = basic_profiles();
         if let Some(shell) = &settings.shell {
             let path = PathBuf::from(shell);
             if path.is_file() && !profiles.iter().any(|p| p.program == path) {
@@ -413,6 +435,10 @@ impl App {
                 args: Vec::new(),
             });
         }
+        let (profile_tx, profile_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = profile_tx.send(wsl_profiles());
+        });
         let default_profile = if profiles.iter().any(|p| p.id == settings.default_profile) {
             settings.default_profile.clone()
         } else {
@@ -480,6 +506,7 @@ impl App {
             last_config_check: 0.0,
             cli,
             profiles,
+            profile_rx: Some(profile_rx),
             default_profile,
             new_menu: None,
             new_menu_items: Vec::new(),
@@ -3514,22 +3541,7 @@ fn paint_pane(
         let spans = crate::links::find_links(cells, &pane.term.hyperlinks);
         let y = origin.y + row as f32 * cell_h;
         let abs_line = history.saturating_sub(offset) + row;
-        for (mi, m) in search.iter().enumerate() {
-            if m.pane != pane.id || m.line != abs_line {
-                continue;
-            }
-            let r = Rect::from_min_max(
-                Pos2::new(origin.x + m.start as f32 * cell_w, y),
-                Pos2::new(origin.x + (m.end + 1) as f32 * cell_w, y + cell_h),
-            );
-            let color = if mi == search_index {
-                Color32::from_rgba_unmultiplied(250, 179, 135, 95)
-            } else {
-                Color32::from_rgba_unmultiplied(249, 226, 175, 60)
-            };
-            painter.rect_filled(r, 2.0, color);
-        }
-        for col in 0..pane.cols.min(cells.len()) {
+        let style = |col: usize| -> (Color32, Color32, bool) {
             let in_link = spans.iter().any(|s| col >= s.start && col <= s.end);
             let cell = cells[col];
             let is_cursor =
@@ -3551,13 +3563,64 @@ fn paint_pane(
                 fg = Color32::from_rgb(0x11, 0x11, 0x16);
                 has_bg = true;
             }
+            (fg, bg, has_bg)
+        };
+
+        let cols = pane.cols.min(cells.len());
+        let mut run: Option<(usize, Color32)> = None;
+        for col in 0..cols {
+            let (_, bg, has_bg) = style(col);
+            if has_bg {
+                if let Some((start, color)) = run {
+                    if color == bg {
+                        continue;
+                    }
+                    let r = Rect::from_min_max(
+                        Pos2::new(origin.x + start as f32 * cell_w, y),
+                        Pos2::new(origin.x + col as f32 * cell_w, y + cell_h),
+                    );
+                    painter.rect_filled(r, 0.0, color.gamma_multiply(0.94));
+                }
+                run = Some((col, bg));
+            } else if let Some((start, color)) = run.take() {
+                let r = Rect::from_min_max(
+                    Pos2::new(origin.x + start as f32 * cell_w, y),
+                    Pos2::new(origin.x + col as f32 * cell_w, y + cell_h),
+                );
+                painter.rect_filled(r, 0.0, color.gamma_multiply(0.94));
+            }
+        }
+        if let Some((start, color)) = run {
+            let r = Rect::from_min_max(
+                Pos2::new(origin.x + start as f32 * cell_w, y),
+                Pos2::new(origin.x + cols as f32 * cell_w, y + cell_h),
+            );
+            painter.rect_filled(r, 0.0, color.gamma_multiply(0.94));
+        }
+
+        for (mi, m) in search.iter().enumerate() {
+            if m.pane != pane.id || m.line != abs_line {
+                continue;
+            }
+            let r = Rect::from_min_max(
+                Pos2::new(origin.x + m.start as f32 * cell_w, y),
+                Pos2::new(origin.x + (m.end + 1) as f32 * cell_w, y + cell_h),
+            );
+            let color = if mi == search_index {
+                Color32::from_rgba_unmultiplied(250, 179, 135, 95)
+            } else {
+                Color32::from_rgba_unmultiplied(249, 226, 175, 60)
+            };
+            painter.rect_filled(r, 2.0, color);
+        }
+
+        for col in 0..cols {
+            let (fg, _, _) = style(col);
+            let cell = cells[col];
             let cell_rect = Rect::from_min_size(
                 Pos2::new(origin.x + col as f32 * cell_w, y),
                 Vec2::new(cell_w, cell_h),
             );
-            if has_bg {
-                painter.rect_filled(cell_rect, 0.0, bg.gamma_multiply(0.94));
-            }
             if cell.ch != ' ' && cell.ch != '\0' {
                 let pos = cell_rect.min;
                 if !paint_box_glyph(painter, cell_rect, cell.ch, fg) {
@@ -3576,14 +3639,19 @@ fn paint_pane(
                         fg,
                     );
                 }
-                if cell.attrs.underline || in_link {
+                if cell.attrs.underline || spans.iter().any(|s| col >= s.start && col <= s.end) {
                     let y2 = cell_rect.bottom() - 1.5;
+                    let color = if spans.iter().any(|s| col >= s.start && col <= s.end) {
+                        LINK
+                    } else {
+                        fg
+                    };
                     painter.line_segment(
                         [
                             Pos2::new(cell_rect.left(), y2),
                             Pos2::new(cell_rect.right(), y2),
                         ],
-                        Stroke::new(1.0_f32, if in_link { LINK } else { fg }),
+                        Stroke::new(1.0_f32, color),
                     );
                 }
             }
@@ -4691,6 +4759,16 @@ impl eframe::App for App {
             if let Some((x, y)) = ensure_window_on_screen(self.hwnd, ctx.pixels_per_point()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
             }
+        }
+        let incoming = self.profile_rx.as_ref().and_then(|rx| rx.try_recv().ok());
+        if let Some(list) = incoming {
+            for profile in list {
+                if !self.profiles.iter().any(|p| p.id == profile.id) {
+                    self.profiles.push(profile);
+                }
+            }
+            self.profile_rx = None;
+            ctx.request_repaint();
         }
         if self.safe_mode && self.safe_until == 0.0 {
             self.safe_until = now + 14.0;

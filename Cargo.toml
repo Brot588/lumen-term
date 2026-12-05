@@ -1,6 +1,6 @@
 [package]
 name = "lumen-term"
-version = "1.0.15"
+version = "1.0.16"
 edition = "2021"
 description = "Lumen - a small, good looking terminal written in Rust"
 license = "MIT"
@@ -39,6 +39,7 @@ strip = true
 
 [build-dependencies]
 winres = "0.1"
+
 
 
 
