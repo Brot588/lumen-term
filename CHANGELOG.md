@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.17 — Powerline 箭头
+
+- Powerline 分隔符（U+E0B0/E0B1/E0B2/E0B3）改为按单元格坐标绘制矢量三角，不再受 Nerd Font 字形上下边界影响。
+- 三角大小与单元格一致，prompt 分段不再偏大或错位。
+
 ## 1.0.16 — 启动速度与背景整行合并
 
 - 所有辅助进程（where.exe、wsl.exe）都带 CREATE_NO_WINDOW，首次启动不再弹出命令行窗口。
@@ -185,6 +190,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 

@@ -3315,6 +3315,35 @@ fn settings_button(
     actions.push((r, action));
 }
 
+fn paint_powerline_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -> bool {
+    let x0 = r.left();
+    let x1 = r.right();
+    let y0 = r.top();
+    let y1 = r.bottom();
+    let cy = (y0 + y1) * 0.5;
+    let points = match ch {
+        '\u{E0B0}' => vec![Pos2::new(x0, y0), Pos2::new(x0, y1), Pos2::new(x1, cy)],
+        '\u{E0B2}' => vec![Pos2::new(x1, y0), Pos2::new(x1, y1), Pos2::new(x0, cy)],
+        '\u{E0B1}' => vec![
+            Pos2::new(x0, y0),
+            Pos2::new(x0, y1),
+            Pos2::new(x0 + (x1 - x0) * 0.6, cy),
+        ],
+        '\u{E0B3}' => vec![
+            Pos2::new(x1, y0),
+            Pos2::new(x1, y1),
+            Pos2::new(x1 - (x1 - x0) * 0.6, cy),
+        ],
+        _ => return false,
+    };
+    painter.add(egui::Shape::convex_polygon(
+        points,
+        color,
+        egui::Stroke::NONE,
+    ));
+    true
+}
+
 fn paint_box_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -> bool {
     let x0 = r.left();
     let x1 = r.right();
@@ -3623,7 +3652,9 @@ fn paint_pane(
             );
             if cell.ch != ' ' && cell.ch != '\0' {
                 let pos = cell_rect.min;
-                if !paint_box_glyph(painter, cell_rect, cell.ch, fg) {
+                if !paint_powerline_glyph(painter, cell_rect, cell.ch, fg)
+                    && !paint_box_glyph(painter, cell_rect, cell.ch, fg)
+                {
                     painter.text(pos, Align2::LEFT_TOP, cell.ch.to_string(), font.clone(), fg);
                 }
                 let is_graphic = matches!(
