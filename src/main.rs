@@ -3245,6 +3245,69 @@ fn settings_button(
     actions.push((r, action));
 }
 
+fn paint_box_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -> bool {
+    let x0 = r.left();
+    let x1 = r.right();
+    let y0 = r.top();
+    let y1 = r.bottom();
+    let cx = (x0 + x1) * 0.5;
+    let cy = (y0 + y1) * 0.5;
+    let w = 1.0 / painter.ctx().pixels_per_point().max(1.0);
+    let stroke = egui::Stroke::new(w, color);
+    let mut segs: Vec<[Pos2; 2]> = Vec::new();
+    let horizontal = |y: f32| [Pos2::new(x0, y), Pos2::new(x1, y)];
+    let vertical = |x: f32| [Pos2::new(x, y0), Pos2::new(x, y1)];
+    match ch {
+        '─' | '━' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉' => segs.push(horizontal(cy)),
+        '│' | '┃' | '╎' | '╏' | '┆' | '┇' | '┊' | '┋' => segs.push(vertical(cx)),
+        '┌' | '┏' | '╭' => {
+            segs.push([Pos2::new(cx, y0), Pos2::new(cx, cy)]);
+            segs.push([Pos2::new(cx, cy), Pos2::new(x1, cy)]);
+        }
+        '┐' | '┓' | '╮' => {
+            segs.push([Pos2::new(x0, cy), Pos2::new(cx, cy)]);
+            segs.push([Pos2::new(cx, cy), Pos2::new(cx, y1)]);
+        }
+        '└' | '┗' | '╰' => {
+            segs.push([Pos2::new(cx, cy), Pos2::new(cx, y1)]);
+            segs.push([Pos2::new(cx, cy), Pos2::new(x1, cy)]);
+        }
+        '┘' | '┛' | '╯' => {
+            segs.push([Pos2::new(x0, cy), Pos2::new(cx, cy)]);
+            segs.push([Pos2::new(cx, y0), Pos2::new(cx, cy)]);
+        }
+        '├' | '┣' => {
+            segs.push([Pos2::new(x0, cy), Pos2::new(x1, cy)]);
+            segs.push(vertical(cx));
+        }
+        '┤' | '┫' => {
+            segs.push([Pos2::new(x0, cy), Pos2::new(x1, cy)]);
+            segs.push(vertical(cx));
+        }
+        '┬' | '┳' => {
+            segs.push(horizontal(cy));
+            segs.push([Pos2::new(cx, cy), Pos2::new(cx, y1)]);
+        }
+        '┴' | '┻' => {
+            segs.push(horizontal(cy));
+            segs.push([Pos2::new(cx, y0), Pos2::new(cx, cy)]);
+        }
+        '┼' | '╋' => {
+            segs.push(horizontal(cy));
+            segs.push(vertical(cx));
+        }
+        '╴' => segs.push([Pos2::new(cx, cy), Pos2::new(x0, cy)]),
+        '╵' => segs.push([Pos2::new(cx, cy), Pos2::new(cx, y1)]),
+        '╶' => segs.push([Pos2::new(cx, cy), Pos2::new(x1, cy)]),
+        '╷' => segs.push([Pos2::new(cx, cy), Pos2::new(cx, y0)]),
+        _ => return false,
+    }
+    for seg in segs {
+        painter.line_segment(seg, stroke);
+    }
+    true
+}
+
 fn select_word_at(pane: &mut Pane, x: usize, y: usize) {
     let row = pane.term.grid.row(y).to_vec();
     if row.is_empty() {
@@ -3453,7 +3516,9 @@ fn paint_pane(
             }
             if cell.ch != ' ' && cell.ch != '\0' {
                 let pos = cell_rect.min;
-                painter.text(pos, Align2::LEFT_TOP, cell.ch.to_string(), font.clone(), fg);
+                if !paint_box_glyph(painter, cell_rect, cell.ch, fg) {
+                    painter.text(pos, Align2::LEFT_TOP, cell.ch.to_string(), font.clone(), fg);
+                }
                 let is_graphic = matches!(
                     cell.ch,
                     '\u{2500}'..='\u{257F}' | '\u{2580}'..='\u{259F}' | '\u{2800}'..='\u{28FF}'
