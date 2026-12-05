@@ -34,4 +34,7 @@ no_profile = false
 # run = "cd C:/code"
 
 tab_bar = true
+# 终端内容内边距（0-40）
+padding = 7
+
 

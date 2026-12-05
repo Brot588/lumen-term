@@ -9,9 +9,10 @@ pub struct Span {
 }
 
 /// Find http(s):// and www. links in one terminal row.
-pub fn find_links(line: &[Cell]) -> Vec<Span> {
+pub fn find_links(line: &[Cell], hyperlinks: &[String]) -> Vec<Span> {
     let mut text = String::new();
     let mut col_at: Vec<usize> = Vec::new();
+    let mut link_at: Vec<Option<u32>> = Vec::new();
     for (i, cell) in line.iter().enumerate() {
         if cell.wide {
             continue;
@@ -21,6 +22,7 @@ pub fn find_links(line: &[Cell]) -> Vec<Span> {
         text.push(ch);
         for _ in start..text.len() {
             col_at.push(i);
+            link_at.push(cell.link);
         }
     }
     col_at.push(line.len());
@@ -28,7 +30,33 @@ pub fn find_links(line: &[Cell]) -> Vec<Span> {
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
     let mut i = 0;
+    while i < text.len() {
+        let Some(id) = link_at[i] else {
+            i += 1;
+            continue;
+        };
+        let start = i;
+        let mut end = i;
+        while end < text.len() && link_at[end] == Some(id) {
+            end += 1;
+        }
+        if let Some(url) = hyperlinks.get(id as usize) {
+            if !url.is_empty() {
+                spans.push(Span {
+                    start: col_at[start],
+                    end: col_at[end - 1],
+                    url: url.clone(),
+                });
+            }
+        }
+        i = end;
+    }
+    i = 0;
     while i < bytes.len() {
+        if link_at[i].is_some() {
+            i += 1;
+            continue;
+        }
         if !text.is_char_boundary(i) {
             i += 1;
             continue;
@@ -254,7 +282,7 @@ mod tests {
     #[test]
     fn finds_https_links() {
         let cells = line("see https://example.com/a?b=1, ok");
-        let links = find_links(&cells);
+        let links = find_links(&cells, &[]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].url, "https://example.com/a?b=1");
         assert_eq!(&cells[links[0].start].ch, &'h');
@@ -262,31 +290,42 @@ mod tests {
 
     #[test]
     fn ignores_plain_words() {
-        assert!(find_links(&line("hello world http")).is_empty());
+        assert!(find_links(&line("hello world http"), &[]).is_empty());
     }
 
     #[test]
     fn cjk_before_a_link_does_not_panic() {
-        let links = find_links(&line("中文输出 https://a.b/c"));
+        let links = find_links(&line("中文输出 https://a.b/c"), &[]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].url, "https://a.b/c");
     }
 
     #[test]
     fn finds_bare_domains() {
-        let links = find_links(&line("visit example.com/path now"));
+        let links = find_links(&line("visit example.com/path now"), &[]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].url, "https://example.com/path");
     }
 
     #[test]
     fn ignores_files_and_emails() {
-        assert!(find_links(&line("file.txt user@example.com")).is_empty());
+        assert!(find_links(&line("file.txt user@example.com"), &[]).is_empty());
+    }
+
+    #[test]
+    fn follows_osc8_hyperlinks() {
+        let mut cells = line("click here");
+        for cell in &mut cells {
+            cell.link = Some(0);
+        }
+        let links = find_links(&cells, &["https://example.com/x".to_string()]);
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].url, "https://example.com/x");
     }
 
     #[test]
     fn trims_trailing_punctuation() {
-        let links = find_links(&line("(http://a.b/c)."));
+        let links = find_links(&line("(http://a.b/c)."), &[]);
         assert_eq!(links[0].url, "http://a.b/c");
     }
 }

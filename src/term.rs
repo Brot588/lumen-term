@@ -32,6 +32,8 @@ pub struct Cell {
     pub attrs: Attrs,
     /// Second half of a double-width character.
     pub wide: bool,
+    /// Index into `Terminal::hyperlinks` for OSC 8 links.
+    pub link: Option<u32>,
 }
 
 impl Default for Cell {
@@ -42,6 +44,7 @@ impl Default for Cell {
             bg: Color::Default,
             attrs: Attrs::default(),
             wide: false,
+            link: None,
         }
     }
 }
@@ -163,6 +166,11 @@ pub struct Terminal {
     pub title: String,
     /// Current working directory reported by the shell (OSC 7 / OSC 9;9).
     pub cwd: Option<String>,
+    pub hyperlinks: Vec<String>,
+    pub current_link: Option<u32>,
+    /// DEC mouse tracking: 0 off, 1000 button, 1002 drag, 1003 any motion.
+    pub mouse_mode: u16,
+    pub mouse_sgr: bool,
     pub response: Vec<u8>,
     pub dirty: bool,
     pub bell: bool,
@@ -186,6 +194,10 @@ impl Terminal {
             auto_wrap: true,
             title: String::from("Lumen"),
             cwd: None,
+            hyperlinks: Vec::new(),
+            current_link: None,
+            mouse_mode: 0,
+            mouse_sgr: false,
             response: Vec::new(),
             dirty: true,
             bell: false,
@@ -363,6 +375,7 @@ impl Terminal {
             bg: self.pen_bg,
             attrs: self.pen_attrs,
             wide: false,
+            link: self.current_link,
         };
         self.grid.set(x, y, cell);
         if width == 2 {
@@ -743,6 +756,14 @@ impl Terminal {
                             1 => self.app_cursor = on,
                             1049 | 1047 | 47 => self.set_alt_screen(on, true),
                             2004 => self.bracketed_paste = on,
+                            1000 | 1002 | 1003 => {
+                                self.mouse_mode = if on {
+                                    g.first().copied().unwrap_or(0)
+                                } else {
+                                    0
+                                };
+                            }
+                            1006 => self.mouse_sgr = on,
                             7 => self.auto_wrap = on,
                             _ => {}
                         }
@@ -813,6 +834,21 @@ impl Perform for Performer<'_> {
             let title = String::from_utf8_lossy(params[1]).trim().to_string();
             if !title.is_empty() {
                 self.term.title = title;
+            }
+        }
+        // OSC 8 ; params ; URI — hyperlink for subsequent cells.
+        if params.len() >= 2 && params[0] == b"8" {
+            if params.len() >= 3 {
+                let uri = String::from_utf8_lossy(params[2]).trim().to_string();
+                if uri.is_empty() {
+                    self.term.current_link = None;
+                } else {
+                    let id = self.term.hyperlinks.len() as u32;
+                    self.term.hyperlinks.push(uri);
+                    self.term.current_link = Some(id);
+                }
+            } else {
+                self.term.current_link = None;
             }
         }
         // OSC 7 ; file://host/path  — the usual shell cwd report.
@@ -919,6 +955,29 @@ mod tests {
         p.advance(&mut t, b"PS C:\\>");
         assert_eq!(t.grid.get(0, 0).fg, Color::Default);
         assert_eq!(t.grid.get(0, 0).ch, 'P');
+    }
+
+    #[test]
+    fn dec_mouse_modes() {
+        let mut t = Terminal::new(20, 3);
+        let mut p = Parser::new();
+        p.advance(&mut t, b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(t.mouse_mode, 1000);
+        assert!(t.mouse_sgr);
+        p.advance(&mut t, b"\x1b[?1002h");
+        assert_eq!(t.mouse_mode, 1002);
+        p.advance(&mut t, b"\x1b[?1000l");
+        assert_eq!(t.mouse_mode, 0);
+    }
+
+    #[test]
+    fn osc8_hyperlinks_cells() {
+        let mut t = Terminal::new(20, 3);
+        let mut p = Parser::new();
+        p.advance(&mut t, b"\x1b]8;;https://example.com\x07A\x1b]8;;\x07B");
+        assert_eq!(t.hyperlinks.len(), 1);
+        assert_eq!(t.grid.get(0, 0).link, Some(0));
+        assert_eq!(t.grid.get(1, 0).link, None);
     }
 
     #[test]

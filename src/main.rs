@@ -94,6 +94,10 @@ enum SettingsAction {
     ToggleBar,
     ScrollUp,
     ScrollDown,
+    PadUp,
+    PadDown,
+    ProfileToggle,
+    ShellCycle,
     Close,
 }
 
@@ -214,6 +218,10 @@ struct App {
     tab_bar_hidden: bool,
     padding: f32,
     scrollback: usize,
+    mouse_pane: Option<u64>,
+    mouse_button: Option<u8>,
+    mouse_cell: Option<(usize, usize)>,
+    window_checked: bool,
     hwnd: isize,
     ppp: f32,
     show_chrome: bool,
@@ -329,6 +337,10 @@ impl App {
             tab_bar_hidden: !settings.tab_bar,
             padding: settings.padding,
             scrollback: settings.scrollback_lines,
+            mouse_pane: None,
+            mouse_button: None,
+            mouse_cell: None,
+            window_checked: false,
             hwnd: window_hwnd(cc),
             ppp: 1.0,
             show_chrome: false,
@@ -1221,6 +1233,31 @@ impl App {
                 egui::Event::MouseWheel { delta, .. } => {
                     let pos = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
                     if let Some(id) = pane_at(&self.pane_rects, pos) {
+                        let shift = ctx.input(|i| i.modifiers.shift);
+                        let mode = self.tabs[self.active_tab]
+                            .pane(id)
+                            .map(|p| p.term.mouse_mode)
+                            .unwrap_or(0);
+                        if mode > 0 && !shift {
+                            let outer = self
+                                .pane_rects
+                                .iter()
+                                .find(|(pid, _)| *pid == id)
+                                .map(|(_, r)| *r)
+                                .unwrap_or(Rect::NOTHING);
+                            let cell = cell_at(
+                                self.tabs[self.active_tab].pane(id).unwrap(),
+                                outer,
+                                pos,
+                                self.cell_w,
+                                self.cell_h,
+                                self.padding,
+                            )
+                            .unwrap_or((0, 0));
+                            let button = if delta.y >= 0.0 { 64 } else { 65 };
+                            self.send_mouse_event(id, cell, button, false, false, true);
+                            continue;
+                        }
                         let lines = (delta.y / 40.0).round() as isize;
                         if lines != 0 {
                             if let Some(p) = self.tabs[self.active_tab].pane_mut(id) {
@@ -1242,6 +1279,28 @@ impl App {
 
     fn handle_pointer(&mut self, ctx: &egui::Context, rect: Rect) {
         let pointer = ctx.input(|i| i.pointer.clone());
+        if let Some(pid) = self.mouse_pane {
+            let mode = self.tabs[self.active_tab]
+                .pane(pid)
+                .map(|p| p.term.mouse_mode)
+                .unwrap_or(0);
+            if mode > 0 {
+                for (btn, code) in [
+                    (egui::PointerButton::Primary, 0u8),
+                    (egui::PointerButton::Middle, 1),
+                    (egui::PointerButton::Secondary, 2),
+                ] {
+                    if pointer.button_released(btn) {
+                        let cell = self.mouse_cell.unwrap_or((0, 0));
+                        self.send_mouse_event(pid, cell, code, true, false, false);
+                        self.mouse_pane = None;
+                        self.mouse_button = None;
+                        self.mouse_cell = None;
+                        return;
+                    }
+                }
+            }
+        }
         let Some(pos) = pointer.interact_pos() else {
             return;
         };
@@ -1466,10 +1525,17 @@ impl App {
 
         if pointer.secondary_pressed() {
             if let Some(id) = pane_at(&self.pane_rects, pos) {
-                self.active_tab_mut().active = id;
-                self.pane_menu = Some(PaneMenu { pane: id, pos });
-                self.tab_menu = None;
-                return;
+                let mouse_mode = self.tabs[self.active_tab]
+                    .pane(id)
+                    .map(|p| p.term.mouse_mode)
+                    .unwrap_or(0);
+                let shift = ctx.input(|i| i.modifiers.shift);
+                if mouse_mode == 0 || shift {
+                    self.active_tab_mut().active = id;
+                    self.pane_menu = Some(PaneMenu { pane: id, pos });
+                    self.tab_menu = None;
+                    return;
+                }
             }
         }
 
@@ -1482,6 +1548,30 @@ impl App {
             }
         }
 
+        if let Some(pid) = self.mouse_pane {
+            if self.tabs[self.active_tab]
+                .pane(pid)
+                .map(|p| p.term.mouse_mode)
+                .unwrap_or(0)
+                > 0
+            {
+                for (btn, code) in [
+                    (egui::PointerButton::Primary, 0u8),
+                    (egui::PointerButton::Middle, 1),
+                    (egui::PointerButton::Secondary, 2),
+                ] {
+                    if pointer.button_released(btn) {
+                        let cell = self.mouse_cell.unwrap_or((0, 0));
+                        self.send_mouse_event(pid, cell, code, true, false, false);
+                        self.mouse_pane = None;
+                        self.mouse_button = None;
+                        self.mouse_cell = None;
+                        return;
+                    }
+                }
+            }
+        }
+
         let pane_id = pane_at(&self.pane_rects, pos);
         if let Some(id) = pane_id {
             let outer = self
@@ -1491,6 +1581,53 @@ impl App {
                 .map(|(_, r)| *r)
                 .unwrap_or(Rect::NOTHING);
             let (cw, ch) = (self.cell_w, self.cell_h);
+            let shift = ctx.input(|i| i.modifiers.shift);
+            let mouse_mode = self.tabs[self.active_tab]
+                .pane(id)
+                .map(|p| p.term.mouse_mode)
+                .unwrap_or(0);
+            if mouse_mode > 0 && !shift {
+                if let Some(cell) = cell_at(
+                    self.tabs[self.active_tab].pane(id).unwrap(),
+                    outer,
+                    pos,
+                    cw,
+                    ch,
+                    self.padding,
+                ) {
+                    let press = if pointer.button_pressed(egui::PointerButton::Primary) {
+                        Some(0u8)
+                    } else if pointer.button_pressed(egui::PointerButton::Middle) {
+                        Some(1)
+                    } else if pointer.button_pressed(egui::PointerButton::Secondary) {
+                        Some(2)
+                    } else {
+                        None
+                    };
+                    if let Some(button) = press {
+                        self.send_mouse_event(id, cell, button, false, false, false);
+                        self.mouse_pane = Some(id);
+                        self.mouse_button = Some(button);
+                        self.mouse_cell = Some(cell);
+                        return;
+                    }
+                    if pointer.delta() != Vec2::ZERO
+                        && (mouse_mode == 1003
+                            || (mouse_mode == 1002 && self.mouse_button.is_some()))
+                    {
+                        self.send_mouse_event(
+                            id,
+                            cell,
+                            self.mouse_button.unwrap_or(3),
+                            false,
+                            true,
+                            false,
+                        );
+                        self.mouse_cell = Some(cell);
+                        return;
+                    }
+                }
+            }
             if pointer.button_triple_clicked(egui::PointerButton::Primary) {
                 if let Some((_, y)) = cell_at(
                     self.tabs[self.active_tab].pane(id).unwrap(),
@@ -1850,6 +1987,48 @@ impl App {
         self.save_config(now);
     }
 
+    fn send_mouse_event(
+        &mut self,
+        id: u64,
+        cell: (usize, usize),
+        button: u8,
+        release: bool,
+        motion: bool,
+        wheel: bool,
+    ) {
+        let Some(pane) = self.tabs[self.active_tab].pane_mut(id) else {
+            return;
+        };
+        let x = (cell.0 + 1) as u32;
+        let y = (cell.1 + 1) as u32;
+        let b = if wheel {
+            button
+        } else if motion {
+            32 + button
+        } else {
+            button
+        };
+        let seq = if pane.term.mouse_sgr {
+            if release {
+                format!("\x1b[<{};{};{}m", button, x, y)
+            } else {
+                format!("\x1b[<{};{};{}M", b, x, y)
+            }
+        } else {
+            let cb = if release { 3 } else { b };
+            let bytes = [
+                27,
+                b'[',
+                b'M',
+                32u8.saturating_add(cb),
+                32u8.saturating_add(x.min(223) as u8),
+                32u8.saturating_add(y.min(223) as u8),
+            ];
+            String::from_utf8_lossy(&bytes).to_string()
+        };
+        pane.send(seq.as_bytes());
+    }
+
     fn note(&mut self, msg: &str, now: f64) {
         self.settings_note = Some(msg.to_string());
         self.settings_note_until = now + 4.0;
@@ -1936,6 +2115,39 @@ impl App {
                 }
                 self.save_config(now);
             }
+            SettingsAction::PadUp => {
+                self.padding = (self.padding + 1.0).clamp(0.0, 40.0);
+                self.save_config(now);
+            }
+            SettingsAction::PadDown => {
+                self.padding = (self.padding - 1.0).clamp(0.0, 40.0);
+                self.save_config(now);
+            }
+            SettingsAction::ProfileToggle => {
+                self.opts.no_profile = !self.opts.no_profile;
+                self.note("PowerShell 配置开关：新标签/重启生效", now);
+                self.save_config(now);
+            }
+            SettingsAction::ShellCycle => {
+                let mut choices: Vec<Option<String>> = vec![None];
+                for path in [
+                    "C:/Program Files/PowerShell/7/pwsh.exe",
+                    "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+                    "C:/Windows/System32/cmd.exe",
+                ] {
+                    if std::path::Path::new(path).is_file() {
+                        choices.push(Some(path.to_string()));
+                    }
+                }
+                let current = choices
+                    .iter()
+                    .position(|c| c.as_deref() == self.opts.shell.as_deref())
+                    .unwrap_or(0);
+                let next = choices[(current + 1) % choices.len()].clone();
+                self.opts.shell = next;
+                self.note("Shell 已切换：新标签生效", now);
+                self.save_config(now);
+            }
             SettingsAction::Cursor(i) => {
                 self.cursor_shape = match i {
                     1 => CursorStyle::Bar,
@@ -1993,6 +2205,13 @@ impl App {
         text = upsert_key(&text, "cursor_blink", &self.cursor_blink.to_string());
         text = upsert_key(&text, "tab_bar", &(!self.tab_bar_hidden).to_string());
         text = upsert_key(&text, "scrollback_lines", &self.scrollback.to_string());
+        text = upsert_key(&text, "padding", &format!("{}", self.padding.round()));
+        text = upsert_key(&text, "no_profile", &self.opts.no_profile.to_string());
+        if let Some(shell) = &self.opts.shell {
+            text = upsert_key(&text, "shell", &toml_string(shell));
+        } else {
+            text = remove_key(&text, "shell");
+        }
         text = upsert_key(
             &text,
             "background",
@@ -2081,10 +2300,10 @@ impl App {
             return;
         }
         let w = (rect.width() - 40.0).min(680.0);
-        let h = (rect.height() - 40.0).min(500.0);
+        let h = (rect.height() - 40.0).min(620.0);
         let panel = Rect::from_center_size(rect.center(), Vec2::new(w, h));
         self.settings_panel = panel;
-        let k = (h / 500.0).clamp(0.62, 1.0);
+        let k = (h / 620.0).clamp(0.62, 1.0);
         let hover = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
         painter.rect_filled(
             panel,
@@ -2297,6 +2516,82 @@ impl App {
             Color32::from_rgb(0xe6, 0xe6, 0xee),
         );
 
+        row(382.0, "内边距");
+        let pad_minus = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 368.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        let pad_plus = Rect::from_min_size(
+            Pos2::new(panel.left() + 200.0, panel.top() + 368.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            pad_minus,
+            "−",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::PadDown,
+        );
+        settings_button(
+            painter,
+            pad_plus,
+            "+",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::PadUp,
+        );
+        painter.text(
+            Pos2::new(panel.left() + 166.0, panel.top() + 382.0 * k),
+            Align2::CENTER_CENTER,
+            format!("{:.0}", self.padding),
+            FontId::proportional(13.0),
+            Color32::from_rgb(0xe6, 0xe6, 0xee),
+        );
+
+        row(434.0, "配置");
+        let profile = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 420.0 * k),
+            Vec2::new(250.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            profile,
+            if self.opts.no_profile {
+                "PowerShell 配置：关闭"
+            } else {
+                "PowerShell 配置：加载"
+            },
+            self.opts.no_profile,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::ProfileToggle,
+        );
+
+        row(486.0, "Shell");
+        let shell_name = self
+            .opts
+            .shell
+            .as_deref()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("默认");
+        let shell = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 472.0 * k),
+            Vec2::new(300.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            shell,
+            &format!("Shell：{shell_name}"),
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::ShellCycle,
+        );
+
         let note = if let Some(text) = &self.settings_note {
             if ctx.input(|i| i.time) < self.settings_note_until {
                 Some(text.clone())
@@ -2308,7 +2603,7 @@ impl App {
         };
         if let Some(text) = note {
             painter.text(
-                Pos2::new(panel.left() + 24.0, panel.top() + 360.0 * k),
+                Pos2::new(panel.left() + 24.0, panel.top() + 512.0 * k),
                 Align2::LEFT_TOP,
                 text,
                 FontId::proportional(12.0),
@@ -2783,7 +3078,7 @@ fn paint_pane(
 
     for row in 0..pane.rows {
         let cells = pane.term.visible_line(row, offset);
-        let spans = crate::links::find_links(cells);
+        let spans = crate::links::find_links(cells, &pane.term.hyperlinks);
         let y = origin.y + row as f32 * cell_h;
         let abs_line = history.saturating_sub(offset) + row;
         for (mi, m) in search.iter().enumerate() {
@@ -3316,6 +3611,73 @@ fn window_rect(_hwnd: isize) -> Option<(f32, f32, f32, f32)> {
     None
 }
 
+#[cfg(windows)]
+fn ensure_window_on_screen(hwnd: isize, ppp: f32) -> Option<(f32, f32)> {
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+    #[repr(C)]
+    struct MonitorInfo {
+        cb_size: u32,
+        rc_monitor: Rect,
+        rc_work: Rect,
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn MonitorFromRect(rect: *const Rect, flags: u32) -> isize;
+        fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+    }
+    let (left, top, width, height) = window_rect(hwnd)?;
+    let rect = Rect {
+        left: left as i32,
+        top: top as i32,
+        right: (left + width) as i32,
+        bottom: (top + height) as i32,
+    };
+    let monitor = unsafe { MonitorFromRect(&rect, 2) };
+    if monitor == 0 {
+        return None;
+    }
+    let mut info = MonitorInfo {
+        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+        rc_monitor: Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        rc_work: Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        flags: 0,
+    };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return None;
+    }
+    let ix = (rect.right.min(info.rc_work.right) - rect.left.max(info.rc_work.left)).max(0);
+    let iy = (rect.bottom.min(info.rc_work.bottom) - rect.top.max(info.rc_work.top)).max(0);
+    if ix >= 120 && iy >= 50 {
+        return None;
+    }
+    let ppp = ppp.max(0.5);
+    let x = (info.rc_work.left as f32 + 40.0) / ppp;
+    let y = (info.rc_work.top as f32 + 40.0) / ppp;
+    Some((x, y))
+}
+
+#[cfg(not(windows))]
+fn ensure_window_on_screen(_hwnd: isize, _ppp: f32) -> Option<(f32, f32)> {
+    None
+}
+
 fn enable_acrylic(cc: &eframe::CreationContext<'_>, tint: u8) -> bool {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(handle) = cc.window_handle() else {
@@ -3733,7 +4095,7 @@ fn main() -> eframe::Result {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([saved.width.max(520.0), saved.height.max(340.0)])
-        .with_min_inner_size([520.0, 320.0])
+        .with_min_inner_size([520.0, 420.0])
         .with_decorations(false)
         .with_transparent(acrylic)
         .with_title("Lumen");
@@ -3799,6 +4161,12 @@ impl eframe::App for App {
                     self.bg_wallpaper_mtime = mtime;
                     self.bg = load_background(ctx, &PathBuf::from("desktop"));
                 }
+            }
+        }
+        if !self.window_checked {
+            self.window_checked = true;
+            if let Some((x, y)) = ensure_window_on_screen(self.hwnd, ctx.pixels_per_point()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
             }
         }
         if self.safe_mode && self.safe_until == 0.0 {

@@ -245,6 +245,7 @@ fn registry_font(family: &str) -> Option<PathBuf> {
         ));
     }
     let wanted = family.trim().to_ascii_lowercase();
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
     for (root, dir) in roots {
         let Ok(key) = RegKey::predef(root).open_subkey(key_path) else {
             continue;
@@ -252,23 +253,30 @@ fn registry_font(family: &str) -> Option<PathBuf> {
         for (name, _) in key.enum_values().flatten() {
             let base = name.split(" (").next().unwrap_or(&name).trim();
             let base_lower = base.to_ascii_lowercase();
-            if base_lower != wanted && !base_lower.starts_with(&wanted) {
+            if !base_lower.starts_with(&wanted) {
                 continue;
             }
             let Ok(value) = key.get_value::<String, _>(&name) else {
                 continue;
             };
             let direct = PathBuf::from(&value);
-            if direct.is_file() {
-                return Some(direct);
-            }
-            let joined = dir.join(&value);
-            if joined.is_file() {
-                return Some(joined);
+            let path = if direct.is_file() {
+                Some(direct)
+            } else {
+                let joined = dir.join(&value);
+                joined.is_file().then_some(joined)
+            };
+            if let Some(path) = path {
+                found.push((base_lower, path));
             }
         }
     }
-    None
+    found.sort_by_key(|(name, _)| name.len());
+    found
+        .iter()
+        .find(|(name, _)| *name == wanted)
+        .or_else(|| found.first())
+        .map(|(_, path)| path.clone())
 }
 
 #[cfg(not(windows))]
