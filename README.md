@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **项目仍在开发中，功能和配置可能随时变化，请谨慎使用。**
-> 当前版本 1.0.7，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
+> 当前版本 1.0.8，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
 
 一个用 Rust 写的小型终端模拟器，Windows 优先：**多标签、可拖动分屏、无边框、壁纸或 Acrylic 背景、真彩色、中文输入、TOML 配置**。
 
@@ -12,6 +12,7 @@
 
 - **ConPTY 原生**：直接跑 PowerShell 7 / Windows PowerShell / cmd，交互式程序正常
 - **字体回退链**：`font_families = ["Cascadia Mono", "Consolas"]` 按顺序加载；也能从系统字体注册表找任意已安装字体
+- **图标字体**：自动回退到已安装的 Nerd Font（Caskaydia / JetBrains Mono NF）、Segoe UI Symbol、Segoe UI Emoji，fastfetch 等图标不再显示方块
 - **裸域名链接**：`example.com/path` 也能识别（带 TLD 白名单，避免把 `file.txt` 当链接）
 - **OSC 8 超链接**：`ls --hyperlink`、git 等输出的链接可直接点击
 - **鼠标上报**：支持 1000/1002/1003 + SGR 1006；vim/htop/tmux 可正常点按，按住 Shift 可强制走文本选择
@@ -300,6 +301,7 @@ cargo test
 ## License
 
 MIT
+
 
 
 

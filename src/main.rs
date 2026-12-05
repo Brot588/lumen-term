@@ -3776,6 +3776,20 @@ fn install_fonts(ctx: &egui::Context, custom: &[PathBuf]) {
         }
     }
 
+    push_fallback(
+        &mut fonts,
+        "lumen-nerd",
+        &[
+            "C:/Windows/Fonts/CaskaydiaCoveNerdFontMono-Regular.ttf",
+            "C:/Windows/Fonts/CaskaydiaCoveNerdFont-Regular.ttf",
+            "C:/Windows/Fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf",
+            "C:/Windows/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf",
+            "C:/Windows/Fonts/SymbolsNerdFontMono-Regular.ttf",
+            "C:/Windows/Fonts/SymbolsNerdFont-Regular.ttf",
+        ],
+        true,
+    );
+
     if let Some(bytes) = read_first(&["C:/Windows/Fonts/msyh.ttc", "C:/Windows/Fonts/simhei.ttf"]) {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = 0;
@@ -3792,8 +3806,52 @@ fn install_fonts(ctx: &egui::Context, custom: &[PathBuf]) {
             .push("lumen-cjk".to_owned());
     }
 
+    push_fallback(
+        &mut fonts,
+        "lumen-symbol",
+        &["C:/Windows/Fonts/seguisym.ttf"],
+        true,
+    );
+    push_fallback(
+        &mut fonts,
+        "lumen-emoji",
+        &["C:/Windows/Fonts/seguiemj.ttf"],
+        true,
+    );
+
     ctx.set_fonts(fonts);
 }
+
+fn push_fallback(fonts: &mut egui::FontDefinitions, key: &str, paths: &[&str], proportional: bool) {
+    let mut candidates: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let dir = PathBuf::from(local).join("Microsoft/Windows/Fonts");
+        for path in paths {
+            if let Some(name) = std::path::Path::new(path).file_name() {
+                candidates.push(dir.join(name));
+            }
+        }
+    }
+    let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()) else {
+        return;
+    };
+    fonts
+        .font_data
+        .insert(key.to_string(), egui::FontData::from_owned(bytes));
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .push(key.to_string());
+    if proportional {
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .push(key.to_string());
+    }
+}
+
 fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
     for p in paths {
         if let Ok(bytes) = std::fs::read(p) {

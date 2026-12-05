@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8 — Nerd Font 图标回退
+
+- 等宽字体回退链自动追加已安装的 Nerd Font（Caskaydia Cove / JetBrains Mono NF / Symbols NF）。
+- 再回退到 Segoe UI Symbol 与 Segoe UI Emoji。
+- 修复 fastfetch、oh-my-posh 等输出的 Nerd Font 图标显示成方块的问题。
+
 ## 1.0.7 — 终端配置与 WSL
 
 - 新增配置（Profile）系统：PowerShell 7 / Windows PowerShell / cmd / 自动检测的 WSL 发行版。
@@ -132,6 +138,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 
