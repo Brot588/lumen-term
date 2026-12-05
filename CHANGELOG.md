@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.19 — 恢复标签串行启动
+
+- 恢复多标签时只同步启动第一个，其余标签每 1.2 秒补一个，避免多个 PowerShell 同时 import Terminal-Icons 写坏缓存。
+- 窗口首屏不再等待全部标签。
+- 配合清理已损坏的 Terminal-Icons 缓存，解决 `Import-Clixml` / `Hashtable` 报错。
+
 ## 1.0.18 — 关闭标签崩溃
 
 - 修复关闭任意标签后应用直接退出的严重 bug：`tab_hits` 还保留旧索引，绘制时访问已缩短的标题数组导致 panic（`index out of bounds: len is 1 but index is 1`）。
@@ -196,6 +202,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 

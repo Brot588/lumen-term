@@ -358,6 +358,9 @@ struct App {
     cli: Args,
     profiles: Vec<Profile>,
     profile_rx: Option<std::sync::mpsc::Receiver<Vec<Profile>>>,
+    restore_queue: Vec<state::TabState>,
+    restore_active: usize,
+    restore_next_at: f64,
     default_profile: String,
     new_menu: Option<Pos2>,
     new_menu_items: Vec<(Rect, usize)>,
@@ -507,6 +510,9 @@ impl App {
             cli,
             profiles,
             profile_rx: Some(profile_rx),
+            restore_queue: Vec::new(),
+            restore_active: 0,
+            restore_next_at: 0.0,
             default_profile,
             new_menu: None,
             new_menu_items: Vec::new(),
@@ -552,47 +558,20 @@ impl App {
             ime_rect: Rect::NOTHING,
             ime_allowed_sent: false,
         };
+        let restore_active = saved.active_tab;
+        let mut restore_queue = Vec::new();
         if !saved.tabs.is_empty() {
-            for ts in saved.tabs {
-                let ids = layout::leaves(&ts.tree);
-                if ids.is_empty() {
-                    continue;
-                }
-                let panes_cwd: std::collections::HashMap<u64, Option<String>> =
-                    ts.panes.iter().map(|p| (p.id, p.cwd.clone())).collect();
-                let mut panes = Vec::new();
-                for id in &ids {
-                    let cwd = panes_cwd.get(id).cloned().flatten();
-                    panes.push(app.spawn_pane_with_id(
-                        &cc.egui_ctx,
-                        *id,
-                        120,
-                        34,
-                        ts.profile.as_deref(),
-                        cwd,
-                    ));
-                }
-                let active = if ids.contains(&ts.active) {
-                    ts.active
-                } else {
-                    ids[0]
-                };
-                let profile = ts
-                    .profile
-                    .clone()
-                    .or_else(|| Some(app.default_profile.clone()));
-                app.tabs.push(Tab {
-                    panes,
-                    root: ts.tree,
-                    active,
-                    manual_title: ts.title,
-                    profile,
-                });
+            let mut iter = saved.tabs.into_iter();
+            if let Some(first) = iter.next() {
+                app.restore_tab_from_state(&cc.egui_ctx, first);
             }
-            if !app.tabs.is_empty() {
-                app.active_tab = saved.active_tab.min(app.tabs.len() - 1);
-            }
+            restore_queue.extend(iter);
         }
+        if restore_queue.is_empty() && !app.tabs.is_empty() {
+            app.active_tab = restore_active.min(app.tabs.len() - 1);
+        }
+        app.restore_queue = restore_queue;
+        app.restore_active = restore_active;
         if app.tabs.is_empty() {
             let pane = app.spawn_pane(&cc.egui_ctx, 120, 34);
             let profile = Some(app.default_profile.clone());
@@ -641,6 +620,34 @@ impl App {
             }
         }
         ctx.request_repaint();
+    }
+
+    fn restore_tab_from_state(&mut self, ctx: &egui::Context, ts: state::TabState) {
+        let ids = layout::leaves(&ts.tree);
+        if ids.is_empty() {
+            return;
+        }
+        let panes_cwd: std::collections::HashMap<u64, Option<String>> =
+            ts.panes.iter().map(|p| (p.id, p.cwd.clone())).collect();
+        let profile_id = ts.profile.clone();
+        let mut panes = Vec::new();
+        for id in &ids {
+            let cwd = panes_cwd.get(id).cloned().flatten();
+            panes.push(self.spawn_pane_with_id(ctx, *id, 120, 34, profile_id.as_deref(), cwd));
+        }
+        let active = if ids.contains(&ts.active) {
+            ts.active
+        } else {
+            ids[0]
+        };
+        let profile = profile_id.or_else(|| Some(self.default_profile.clone()));
+        self.tabs.push(Tab {
+            panes,
+            root: ts.tree,
+            active,
+            manual_title: ts.title,
+            profile,
+        });
     }
 
     fn spawn_pane(&mut self, ctx: &egui::Context, cols: usize, rows: usize) -> Pane {
@@ -4801,6 +4808,20 @@ impl eframe::App for App {
             self.window_checked = true;
             if let Some((x, y)) = ensure_window_on_screen(self.hwnd, ctx.pixels_per_point()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x, y)));
+            }
+        }
+        if !self.restore_queue.is_empty() {
+            if self.restore_next_at == 0.0 {
+                self.restore_next_at = now + 1.2;
+            } else if now >= self.restore_next_at {
+                let ts = self.restore_queue.remove(0);
+                self.restore_tab_from_state(ctx, ts);
+                self.restore_next_at = now + 1.2;
+                if self.restore_queue.is_empty() {
+                    self.active_tab = self.restore_active.min(self.tabs.len() - 1);
+                    self.save_state();
+                }
+                ctx.request_repaint();
             }
         }
         let incoming = self.profile_rx.as_ref().and_then(|rx| rx.try_recv().ok());
