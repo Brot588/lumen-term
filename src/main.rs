@@ -3349,7 +3349,6 @@ fn paint_box_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -
     for seg in segs {
         painter.line_segment(seg, stroke);
     }
-    painter.circle_filled(Pos2::new(cx, cy), w * 0.55, color);
     true
 }
 
