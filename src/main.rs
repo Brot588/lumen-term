@@ -3778,6 +3778,17 @@ fn install_fonts(ctx: &egui::Context, custom: &[PathBuf]) {
 
     push_fallback(
         &mut fonts,
+        "lumen-symbol-mono",
+        &[
+            "C:/Windows/Fonts/CascadiaMono.ttf",
+            "C:/Windows/Fonts/CascadiaCode.ttf",
+            "C:/Windows/Fonts/consola.ttf",
+        ],
+        true,
+    );
+
+    push_fallback(
+        &mut fonts,
         "lumen-nerd",
         &[
             "C:/Windows/Fonts/CaskaydiaCoveNerdFontMono-Regular.ttf",

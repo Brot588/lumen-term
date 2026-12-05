@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.9 — 细线符号与对齐
+
+- Braille、Box Drawing、Block 字符优先使用 Cascadia Mono 作为回退，避免被 Nerd Font 的方块字形或 CJK 字体的全宽字形接管。
+- 修复 fastfetch Ubuntu logo 变粗、表格边框缺线、列错位的问题。
+
 ## 1.0.8 — Nerd Font 图标回退
 
 - 等宽字体回退链自动追加已安装的 Nerd Font（Caskaydia Cove / JetBrains Mono NF / Symbols NF）。
@@ -138,6 +143,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 
