@@ -186,6 +186,17 @@ fn find_on_path(exe: &str) -> Option<PathBuf> {
     None
 }
 
+fn wsl_home(program: &std::path::Path, distro: Option<&str>) -> Option<String> {
+    let mut cmd = std::process::Command::new(program);
+    if let Some(distro) = distro {
+        cmd.args(["-d", distro]);
+    }
+    let output = cmd.args(["-e", "sh", "-c", "echo $HOME"]).output().ok()?;
+    let text = decode_wsl_output(&output.stdout);
+    let home = text.lines().next()?.trim();
+    home.starts_with('/').then(|| home.to_string())
+}
+
 fn detect_profiles() -> Vec<Profile> {
     let mut out = Vec::new();
     let mut push = |id: &str, name: &str, program: &str, args: &[&str]| {
@@ -245,19 +256,29 @@ fn detect_profiles() -> Vec<Profile> {
                     continue;
                 }
                 any = true;
+                let mut args = vec!["-d".to_string(), name.to_string()];
+                if let Some(home) = wsl_home(&wsl, Some(name)) {
+                    args.push("--cd".to_string());
+                    args.push(home);
+                }
                 out.push(Profile {
                     id: format!("wsl:{name}"),
                     name: format!("WSL · {name}"),
                     program: wsl.clone(),
-                    args: vec!["-d".to_string(), name.to_string()],
+                    args,
                 });
             }
             if !any {
+                let mut args = Vec::new();
+                if let Some(home) = wsl_home(&wsl, None) {
+                    args.push("--cd".to_string());
+                    args.push(home);
+                }
                 out.push(Profile {
                     id: "wsl:default".to_string(),
                     name: "WSL 默认发行版".to_string(),
                     program: wsl.clone(),
-                    args: Vec::new(),
+                    args,
                 });
             }
         }
@@ -380,7 +401,7 @@ impl App {
                     id: "custom".to_string(),
                     name: "自定义 Shell".to_string(),
                     program: path,
-                    args: Vec::new(),
+                    args: vec!["--cd".to_string(), "~".to_string()],
                 });
             }
         }
@@ -636,8 +657,12 @@ impl App {
             .map(|p| p.program.to_string_lossy().into_owned())
             .or_else(|| self.opts.shell.clone());
         let args = profile.as_ref().map(|p| p.args.clone()).unwrap_or_default();
+        let title = profile
+            .as_ref()
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Lumen".to_string());
         let wake_ctx = ctx.clone();
-        Pane::spawn(
+        let mut pane = Pane::spawn(
             id,
             cols,
             rows,
@@ -647,7 +672,9 @@ impl App {
             args,
             cwd,
             move || wake_ctx.request_repaint(),
-        )
+        );
+        pane.term.title = title;
+        pane
     }
 
     fn active_tab(&self) -> &Tab {
@@ -2291,6 +2318,13 @@ impl App {
                 FontId::proportional(15.0),
                 Color32::from_white_alpha(160),
             );
+            painter.text(
+                Pos2::new(self.plus_rect.right() + 6.0, self.plus_rect.center().y),
+                Align2::LEFT_CENTER,
+                "⌄",
+                FontId::proportional(11.0),
+                Color32::from_white_alpha(120),
+            );
         }
     }
 
@@ -3253,10 +3287,11 @@ fn paint_box_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -
     let cx = (x0 + x1) * 0.5;
     let cy = (y0 + y1) * 0.5;
     let w = 1.0 / painter.ctx().pixels_per_point().max(1.0);
+    let ext = w * 0.5;
     let stroke = egui::Stroke::new(w, color);
     let mut segs: Vec<[Pos2; 2]> = Vec::new();
-    let horizontal = |y: f32| [Pos2::new(x0, y), Pos2::new(x1, y)];
-    let vertical = |x: f32| [Pos2::new(x, y0), Pos2::new(x, y1)];
+    let horizontal = |y: f32| [Pos2::new(x0 - ext, y), Pos2::new(x1 + ext, y)];
+    let vertical = |x: f32| [Pos2::new(x, y0 - ext), Pos2::new(x, y1 + ext)];
     match ch {
         '─' | '━' | '╌' | '╍' | '┄' | '┅' | '┈' | '┉' => segs.push(horizontal(cy)),
         '│' | '┃' | '╎' | '╏' | '┆' | '┇' | '┊' | '┋' => segs.push(vertical(cx)),
@@ -3305,6 +3340,7 @@ fn paint_box_glyph(painter: &egui::Painter, r: Rect, ch: char, color: Color32) -
     for seg in segs {
         painter.line_segment(seg, stroke);
     }
+    painter.circle_filled(Pos2::new(cx, cy), w * 0.55, color);
     true
 }
 

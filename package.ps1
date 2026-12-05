@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.0.11"
+    [string]$Version = "1.0.12"
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +33,7 @@ try {
 } finally {
     Pop-Location
 }
+
 
 
 
