@@ -326,6 +326,7 @@ struct App {
     tab_hits: Vec<(usize, Rect)>,
     tab_close_hits: Vec<(usize, Rect)>,
     plus_rect: Rect,
+    plus_menu_rect: Rect,
     tab_scroll: f32,
     tab_scroll_max: f32,
     pane_rects: Vec<(u64, Rect)>,
@@ -476,6 +477,7 @@ impl App {
             tab_scroll: 0.0,
             tab_scroll_max: 0.0,
             plus_rect: Rect::NOTHING,
+            plus_menu_rect: Rect::NOTHING,
             pane_rects: Vec::new(),
             dividers: Vec::new(),
             drag_divider: None,
@@ -1341,6 +1343,10 @@ impl App {
         let plus_x = (rect.left() + x + 6.0).min(max_right + 6.0);
         self.plus_rect =
             Rect::from_min_size(Pos2::new(plus_x, rect.top() + 6.0), Vec2::new(24.0, 22.0));
+        self.plus_menu_rect = Rect::from_min_size(
+            Pos2::new(self.plus_rect.right() + 2.0, rect.top() + 6.0),
+            Vec2::new(16.0, 22.0),
+        );
     }
     fn handle_input(&mut self, ctx: &egui::Context) {
         let events = ctx.input(|i| i.events.clone());
@@ -1901,7 +1907,7 @@ impl App {
         if self.update_tab_drag(pos, pointer.primary_down(), pointer.primary_released()) {
             return;
         }
-        if self.plus_rect.contains(pos) && pointer.primary_pressed() {
+        if self.plus_menu_rect.contains(pos) && pointer.primary_pressed() {
             self.new_menu = Some(Pos2::new(
                 self.plus_rect.left(),
                 self.plus_rect.bottom() + 4.0,
@@ -1909,6 +1915,11 @@ impl App {
             self.bar_menu = None;
             self.tab_menu = None;
             self.pane_menu = None;
+            return;
+        }
+        if self.plus_rect.contains(pos) && pointer.primary_pressed() {
+            self.new_menu = None;
+            self.new_tab(ctx);
             return;
         }
 
@@ -2373,12 +2384,24 @@ impl App {
                 FontId::proportional(15.0),
                 Color32::from_white_alpha(160),
             );
-            painter.text(
-                Pos2::new(self.plus_rect.right() + 6.0, self.plus_rect.center().y),
-                Align2::LEFT_CENTER,
-                "⌄",
-                FontId::proportional(11.0),
-                Color32::from_white_alpha(120),
+            let hot = self.plus_menu_rect.contains(
+                painter
+                    .ctx()
+                    .input(|i| i.pointer.hover_pos())
+                    .unwrap_or(Pos2::ZERO),
+            );
+            if hot {
+                painter.rect_filled(self.plus_menu_rect, 5.0, Color32::from_white_alpha(14));
+            }
+            let c = self.plus_menu_rect.center();
+            let color = Color32::from_white_alpha(if hot { 220 } else { 140 });
+            painter.line_segment(
+                [Pos2::new(c.x - 4.0, c.y - 2.0), Pos2::new(c.x, c.y + 2.0)],
+                Stroke::new(1.2_f32, color),
+            );
+            painter.line_segment(
+                [Pos2::new(c.x, c.y + 2.0), Pos2::new(c.x + 4.0, c.y - 2.0)],
+                Stroke::new(1.2_f32, color),
             );
         }
     }
