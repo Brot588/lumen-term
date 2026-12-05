@@ -93,6 +93,9 @@ enum SettingsAction {
     FontUp,
     FontDown,
     Cursor(usize),
+    BgChooseFile,
+    DimUp,
+    DimDown,
     ToggleBar,
     ScrollUp,
     ScrollDown,
@@ -363,6 +366,7 @@ struct App {
     restore_active: usize,
     restore_next_at: f64,
     default_profile: String,
+    bg_dim: u8,
     new_menu: Option<Pos2>,
     new_menu_items: Vec<(Rect, usize)>,
     new_menu_box: Rect,
@@ -516,6 +520,7 @@ impl App {
             restore_active: 0,
             restore_next_at: 0.0,
             default_profile,
+            bg_dim: settings.bg_dim,
             new_menu: None,
             new_menu_items: Vec::new(),
             new_menu_box: Rect::NOTHING,
@@ -2109,7 +2114,11 @@ impl App {
             if let Some(tex) = &self.bg {
                 let uv = cover_uv(rect, tex.size_vec2());
                 painter.image(tex.id(), rect, uv, Color32::WHITE);
-                painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(0, 0, 0, 90));
+                painter.rect_filled(
+                    rect,
+                    0.0,
+                    Color32::from_rgba_unmultiplied(0, 0, 0, self.bg_dim),
+                );
             }
         } else {
             painter.rect_filled(
@@ -2524,6 +2533,31 @@ impl App {
                 install_fonts(ctx, &self.font_paths);
                 self.save_config(now);
             }
+            SettingsAction::BgChooseFile => {
+                if let Some(path) = pick_image_file(self.hwnd) {
+                    self.bg = load_background(ctx, &path);
+                    self.bg_path = Some(path);
+                    self.bg_mode = BgMode::Wallpaper;
+                    self.acrylic = false;
+                    self.save_config(now);
+                }
+            }
+            SettingsAction::DimUp => {
+                if self.bg_mode == BgMode::Acrylic {
+                    self.acrylic_fill = self.acrylic_fill.saturating_add(10).min(230);
+                } else {
+                    self.bg_dim = self.bg_dim.saturating_add(10).min(230);
+                }
+                self.save_config(now);
+            }
+            SettingsAction::DimDown => {
+                if self.bg_mode == BgMode::Acrylic {
+                    self.acrylic_fill = self.acrylic_fill.saturating_sub(10);
+                } else {
+                    self.bg_dim = self.bg_dim.saturating_sub(10);
+                }
+                self.save_config(now);
+            }
             SettingsAction::ToggleBar => self.toggle_tab_bar(ctx),
             SettingsAction::ScrollUp => {
                 self.scrollback = (self.scrollback + 1000).clamp(1000, 100_000);
@@ -2638,19 +2672,20 @@ impl App {
             "default_profile",
             &toml_string(&self.default_profile),
         );
-        text = upsert_key(
-            &text,
-            "background",
-            &format!(
-                "\"{}\"",
-                match self.bg_mode {
-                    BgMode::Dark => "dark",
-                    BgMode::Lumen => "lumen",
-                    BgMode::Wallpaper => "desktop",
-                    BgMode::Acrylic => "acrylic",
-                }
-            ),
-        );
+        let background = match self.bg_mode {
+            BgMode::Dark => "dark".to_string(),
+            BgMode::Lumen => "lumen".to_string(),
+            BgMode::Acrylic => "acrylic".to_string(),
+            BgMode::Wallpaper => self
+                .bg_path
+                .as_ref()
+                .and_then(|p| p.to_str())
+                .unwrap_or("desktop")
+                .to_string(),
+        };
+        text = upsert_key(&text, "background", &toml_string(&background));
+        text = upsert_key(&text, "background_dim", &self.bg_dim.to_string());
+        text = upsert_key(&text, "acrylic_fill", &self.acrylic_fill.to_string());
 
         for path in candidates {
             if let Some(dir) = path.parent() {
@@ -2727,10 +2762,10 @@ impl App {
             return;
         }
         let w = (rect.width() - 40.0).min(680.0);
-        let h = (rect.height() - 40.0).min(620.0);
+        let h = (rect.height() - 40.0).min(660.0);
         let panel = Rect::from_center_size(rect.center(), Vec2::new(w, h));
         self.settings_panel = panel;
-        let k = (h / 620.0).clamp(0.62, 1.0);
+        let k = (h / 660.0).clamp(0.55, 1.0);
         let hover = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
         painter.rect_filled(
             panel,
@@ -2800,14 +2835,15 @@ impl App {
         row(122.0, "背景");
         for (i, (label, action)) in [
             ("深色", SettingsAction::BgDark),
-            ("Lumen 壁纸", SettingsAction::BgLumen),
-            ("桌面壁纸", SettingsAction::BgWallpaper),
+            ("Lumen", SettingsAction::BgLumen),
+            ("桌面", SettingsAction::BgWallpaper),
+            ("图片…", SettingsAction::BgChooseFile),
             ("Acrylic", SettingsAction::BgAcrylic),
         ]
         .iter()
         .enumerate()
         {
-            let btn_w = ((w - 140.0 - 24.0) / 4.0).max(76.0);
+            let btn_w = ((w - 140.0 - 32.0) / 5.0).max(64.0);
             let r = Rect::from_min_size(
                 Pos2::new(
                     panel.left() + 110.0 + (btn_w + 8.0) * i as f32,
@@ -2819,6 +2855,7 @@ impl App {
                 SettingsAction::BgDark => self.bg_mode == BgMode::Dark,
                 SettingsAction::BgLumen => self.bg_mode == BgMode::Lumen,
                 SettingsAction::BgWallpaper => self.bg_mode == BgMode::Wallpaper,
+                SettingsAction::BgChooseFile => false,
                 _ => self.bg_mode == BgMode::Acrylic,
             };
             settings_button(
@@ -2832,13 +2869,58 @@ impl App {
             );
         }
 
-        row(174.0, "字号");
-        let minus = Rect::from_min_size(
+        let dim_label = if self.bg_mode == BgMode::Acrylic {
+            "不透明度"
+        } else {
+            "壁纸暗度"
+        };
+        row(174.0, dim_label);
+        let dim_minus = Rect::from_min_size(
             Pos2::new(panel.left() + 110.0, panel.top() + 160.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
-        let plus = Rect::from_min_size(
+        let dim_plus = Rect::from_min_size(
             Pos2::new(panel.left() + 200.0, panel.top() + 160.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            dim_minus,
+            "−",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::DimDown,
+        );
+        settings_button(
+            painter,
+            dim_plus,
+            "+",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::DimUp,
+        );
+        let dim_value = if self.bg_mode == BgMode::Acrylic {
+            self.acrylic_fill
+        } else {
+            self.bg_dim
+        };
+        painter.text(
+            Pos2::new(panel.left() + 166.0, panel.top() + 174.0 * k),
+            Align2::CENTER_CENTER,
+            format!("{dim_value}"),
+            FontId::proportional(13.0),
+            Color32::from_rgb(0xe6, 0xe6, 0xee),
+        );
+
+        row(226.0, "字号");
+        let minus = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 212.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        let plus = Rect::from_min_size(
+            Pos2::new(panel.left() + 200.0, panel.top() + 212.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -2860,20 +2942,20 @@ impl App {
             SettingsAction::FontUp,
         );
         painter.text(
-            Pos2::new(panel.left() + 166.0, panel.top() + 174.0 * k),
+            Pos2::new(panel.left() + 166.0, panel.top() + 226.0 * k),
             Align2::CENTER_CENTER,
             format!("{:.0}", self.font_size),
             FontId::proportional(13.0),
             Color32::from_rgb(0xe6, 0xe6, 0xee),
         );
 
-        row(226.0, "光标");
+        row(278.0, "光标");
         for (i, name) in CURSORS.iter().enumerate() {
             let btn_w = ((w - 140.0 - 16.0) / 3.0).max(90.0);
             let r = Rect::from_min_size(
                 Pos2::new(
                     panel.left() + 110.0 + (btn_w + 8.0) * i as f32,
-                    panel.top() + 212.0 * k,
+                    panel.top() + 264.0 * k,
                 ),
                 Vec2::new(btn_w, (28.0 * k).max(20.0)),
             );
@@ -2891,9 +2973,9 @@ impl App {
             );
         }
 
-        row(278.0, "标签栏");
+        row(330.0, "标签栏");
         let bar_btn = Rect::from_min_size(
-            Pos2::new(panel.left() + 110.0, panel.top() + 264.0 * k),
+            Pos2::new(panel.left() + 110.0, panel.top() + 316.0 * k),
             Vec2::new(180.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -2910,13 +2992,13 @@ impl App {
             SettingsAction::ToggleBar,
         );
 
-        row(330.0, "回滚");
+        row(382.0, "回滚");
         let sb_minus = Rect::from_min_size(
-            Pos2::new(panel.left() + 110.0, panel.top() + 316.0 * k),
+            Pos2::new(panel.left() + 110.0, panel.top() + 368.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
         let sb_plus = Rect::from_min_size(
-            Pos2::new(panel.left() + 220.0, panel.top() + 316.0 * k),
+            Pos2::new(panel.left() + 220.0, panel.top() + 368.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -2945,13 +3027,13 @@ impl App {
             Color32::from_rgb(0xe6, 0xe6, 0xee),
         );
 
-        row(382.0, "内边距");
+        row(434.0, "内边距");
         let pad_minus = Rect::from_min_size(
-            Pos2::new(panel.left() + 110.0, panel.top() + 368.0 * k),
+            Pos2::new(panel.left() + 110.0, panel.top() + 420.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
         let pad_plus = Rect::from_min_size(
-            Pos2::new(panel.left() + 200.0, panel.top() + 368.0 * k),
+            Pos2::new(panel.left() + 200.0, panel.top() + 420.0 * k),
             Vec2::new(32.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -2980,9 +3062,9 @@ impl App {
             Color32::from_rgb(0xe6, 0xe6, 0xee),
         );
 
-        row(434.0, "配置");
+        row(486.0, "配置");
         let profile = Rect::from_min_size(
-            Pos2::new(panel.left() + 110.0, panel.top() + 420.0 * k),
+            Pos2::new(panel.left() + 110.0, panel.top() + 472.0 * k),
             Vec2::new(250.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -2999,7 +3081,7 @@ impl App {
             SettingsAction::ProfileToggle,
         );
 
-        row(486.0, "Shell");
+        row(538.0, "Shell");
         let shell_name = self
             .profiles
             .iter()
@@ -3007,7 +3089,7 @@ impl App {
             .map(|p| p.name.as_str())
             .unwrap_or("默认");
         let shell = Rect::from_min_size(
-            Pos2::new(panel.left() + 110.0, panel.top() + 472.0 * k),
+            Pos2::new(panel.left() + 110.0, panel.top() + 524.0 * k),
             Vec2::new(300.0, (28.0 * k).max(20.0)),
         );
         settings_button(
@@ -3031,7 +3113,7 @@ impl App {
         };
         if let Some(text) = note {
             painter.text(
-                Pos2::new(panel.left() + 24.0, panel.top() + 512.0 * k),
+                Pos2::new(panel.left() + 24.0, panel.top() + 566.0 * k),
                 Align2::LEFT_TOP,
                 text,
                 FontId::proportional(12.0),
@@ -4205,6 +4287,86 @@ fn load_background(ctx: &egui::Context, path: &PathBuf) -> Option<TextureHandle>
     Some(ctx.load_texture("lumen-bg", color, egui::TextureOptions::LINEAR))
 }
 
+#[cfg(windows)]
+fn pick_image_file(owner: isize) -> Option<PathBuf> {
+    #[repr(C)]
+    struct OpenFileNameW {
+        struct_size: u32,
+        owner: isize,
+        instance: isize,
+        filter: *const u16,
+        custom_filter: *mut u16,
+        max_custom_filter: u32,
+        filter_index: u32,
+        file: *mut u16,
+        max_file: u32,
+        file_title: *mut u16,
+        max_file_title: u32,
+        initial_dir: *const u16,
+        title: *const u16,
+        flags: u32,
+        file_offset: u16,
+        file_extension: u16,
+        default_ext: *const u16,
+        custom_data: isize,
+        hook: isize,
+        template: *const u16,
+        reserved: *mut std::ffi::c_void,
+        reserved2: u32,
+        flags_ex: u32,
+    }
+    #[link(name = "comdlg32")]
+    extern "system" {
+        fn GetOpenFileNameW(ofn: *mut OpenFileNameW) -> i32;
+    }
+    let filter: Vec<u16> = "图片\0*.png;*.jpg;*.jpeg;*.bmp;*.webp\0所有文件\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let title: Vec<u16> = "选择壁纸"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut buffer = [0u16; 1024];
+    let mut ofn = OpenFileNameW {
+        struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+        owner,
+        instance: 0,
+        filter: filter.as_ptr(),
+        custom_filter: std::ptr::null_mut(),
+        max_custom_filter: 0,
+        filter_index: 1,
+        file: buffer.as_mut_ptr(),
+        max_file: buffer.len() as u32,
+        file_title: std::ptr::null_mut(),
+        max_file_title: 0,
+        initial_dir: std::ptr::null(),
+        title: title.as_ptr(),
+        flags: 0x0000_1000 | 0x0000_0800 | 0x0008_0000 | 0x0000_0008,
+        file_offset: 0,
+        file_extension: 0,
+        default_ext: std::ptr::null(),
+        custom_data: 0,
+        hook: 0,
+        template: std::ptr::null(),
+        reserved: std::ptr::null_mut(),
+        reserved2: 0,
+        flags_ex: 0,
+    };
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let len = buffer.iter().position(|c| *c == 0).unwrap_or(0);
+    if len == 0 {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer[..len])))
+}
+
+#[cfg(not(windows))]
+fn pick_image_file(_owner: isize) -> Option<PathBuf> {
+    None
+}
+
 fn window_hwnd(cc: &eframe::CreationContext<'_>) -> isize {
     #[cfg(windows)]
     {
@@ -4701,6 +4863,9 @@ fn merge_settings(cfg: &Config, args: &Args) -> Settings {
     }
     if let Some(v) = &cfg.default_profile {
         s.default_profile = v.clone();
+    }
+    if let Some(v) = cfg.background_dim {
+        s.bg_dim = v.min(230);
     }
 
     if let Some(name) = args.theme.as_deref().or(cfg.theme.as_deref()) {

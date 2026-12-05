@@ -44,6 +44,8 @@ pub struct Config {
     pub padding: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_dim: Option<u8>,
 }
 
 /// Fully resolved startup settings (config + CLI merged).
@@ -67,6 +69,7 @@ pub struct Settings {
     pub tab_bar: bool,
     pub padding: f32,
     pub default_profile: String,
+    pub bg_dim: u8,
 }
 
 impl Default for Settings {
@@ -91,6 +94,7 @@ impl Default for Settings {
             tab_bar: true,
             padding: 7.0,
             default_profile: "pwsh".to_string(),
+            bg_dim: 90,
         }
     }
 }

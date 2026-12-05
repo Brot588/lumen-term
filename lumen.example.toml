@@ -20,6 +20,8 @@ theme = "catppuccin"
 
 # 背景：dark（纯色）| lumen（内置极光壁纸）| desktop（当前桌面壁纸）| acrylic（实时模糊）| 图片路径
 background = "lumen"
+# 壁纸暗度（0-230）
+background_dim = 90
 
 # Acrylic 毛玻璃
 acrylic = false
@@ -38,6 +40,7 @@ tab_bar = true
 default_profile = "pwsh"
 # 终端内容内边距（0-40）
 padding = 7
+
 
 
 
