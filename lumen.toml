@@ -1,8 +1,9 @@
-# 背景：dark | desktop | acrylic | C:/图片/xxx.jpg
-background = "desktop"
+# 背景：dark | lumen（内置壁纸）| desktop（系统壁纸）| acrylic | C:/图片/xxx.jpg
+background = "lumen"
 
 font_size = 15
 theme = "catppuccin"
 cursor_shape = "bar"
 cursor_blink = false
 tab_bar = true
+

@@ -78,6 +78,7 @@ struct SearchMatch {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BgMode {
     Dark,
+    Lumen,
     Wallpaper,
     Acrylic,
 }
@@ -87,6 +88,7 @@ enum SettingsAction {
     Theme(usize),
     BgDark,
     BgWallpaper,
+    BgLumen,
     BgAcrylic,
     FontUp,
     FontDown,
@@ -327,6 +329,8 @@ impl App {
             theme_config: settings.theme_config.clone(),
             bg_mode: if settings.acrylic {
                 BgMode::Acrylic
+            } else if settings.background.as_deref() == Some(std::path::Path::new("lumen")) {
+                BgMode::Lumen
             } else if settings.background.is_some() {
                 BgMode::Wallpaper
             } else {
@@ -402,8 +406,18 @@ impl App {
         self.theme_name = s.theme_name.clone();
         self.theme_config = s.theme_config.clone();
         if s.background != self.bg_path {
+            let mode = if s.acrylic {
+                BgMode::Acrylic
+            } else if s.background.as_deref() == Some(std::path::Path::new("lumen")) {
+                BgMode::Lumen
+            } else if s.background.is_some() {
+                BgMode::Wallpaper
+            } else {
+                BgMode::Dark
+            };
             self.bg = s.background.as_ref().and_then(|p| load_background(ctx, p));
             self.bg_path = s.background;
+            self.bg_mode = mode;
         }
         self.cursor_shape = parse_cursor(&s.cursor_shape);
         self.cursor_blink = s.cursor_blink;
@@ -1856,7 +1870,7 @@ impl App {
         if self.safe_mode && !self.settings_open && now < self.safe_until {
             let w = (rect.width() - 40.0).min(760.0);
             let banner = Rect::from_min_size(
-                Pos2::new(rect.center().x - w * 0.5, rect.top() + 42.0),
+                Pos2::new(rect.center().x - w * 0.5, rect.bottom() - 44.0),
                 Vec2::new(w, 30.0),
             );
             painter.rect_filled(
@@ -2069,6 +2083,13 @@ impl App {
                 }
                 self.save_config(now);
             }
+            SettingsAction::BgLumen => {
+                self.bg = load_background(ctx, &PathBuf::from("lumen"));
+                self.bg_path = Some(PathBuf::from("lumen"));
+                self.bg_mode = BgMode::Lumen;
+                self.acrylic = false;
+                self.save_config(now);
+            }
             SettingsAction::BgWallpaper => {
                 let was_acrylic = self.acrylic;
                 self.bg = load_background(ctx, &PathBuf::from("desktop"));
@@ -2219,6 +2240,7 @@ impl App {
                 "\"{}\"",
                 match self.bg_mode {
                     BgMode::Dark => "dark",
+                    BgMode::Lumen => "lumen",
                     BgMode::Wallpaper => "desktop",
                     BgMode::Acrylic => "acrylic",
                 }
@@ -2373,13 +2395,14 @@ impl App {
         row(122.0, "背景");
         for (i, (label, action)) in [
             ("深色", SettingsAction::BgDark),
+            ("Lumen 壁纸", SettingsAction::BgLumen),
             ("桌面壁纸", SettingsAction::BgWallpaper),
             ("Acrylic", SettingsAction::BgAcrylic),
         ]
         .iter()
         .enumerate()
         {
-            let btn_w = ((w - 140.0 - 16.0) / 3.0).max(90.0);
+            let btn_w = ((w - 140.0 - 24.0) / 4.0).max(76.0);
             let r = Rect::from_min_size(
                 Pos2::new(
                     panel.left() + 110.0 + (btn_w + 8.0) * i as f32,
@@ -2389,6 +2412,7 @@ impl App {
             );
             let active = match action {
                 SettingsAction::BgDark => self.bg_mode == BgMode::Dark,
+                SettingsAction::BgLumen => self.bg_mode == BgMode::Lumen,
                 SettingsAction::BgWallpaper => self.bg_mode == BgMode::Wallpaper,
                 _ => self.bg_mode == BgMode::Acrylic,
             };
@@ -3529,12 +3553,18 @@ fn desktop_wallpaper() -> Option<PathBuf> {
 }
 
 fn load_background(ctx: &egui::Context, path: &PathBuf) -> Option<TextureHandle> {
-    let path = if path.as_os_str() == "desktop" {
-        &desktop_wallpaper()?
+    let img = if path.as_os_str() == "lumen" {
+        image::load_from_memory(include_bytes!("../assets/wallpaper.jpg"))
+            .ok()?
+            .to_rgba8()
     } else {
-        path
+        let path = if path.as_os_str() == "desktop" {
+            &desktop_wallpaper()?
+        } else {
+            path
+        };
+        image::open(path).ok()?.to_rgba8()
     };
-    let img = image::open(path).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     const MAX_SIDE: u32 = 2000;
     let scale = (MAX_SIDE as f32 / w as f32)
@@ -3977,6 +4007,10 @@ fn normalize_background(background: Option<PathBuf>, acrylic: bool) -> (Option<P
             }
             "desktop" => {
                 bg = Some(PathBuf::from("desktop"));
+            }
+            "lumen" | "builtin" | "default" => {
+                bg = Some(PathBuf::from("lumen"));
+                ac = false;
             }
             _ => {}
         }

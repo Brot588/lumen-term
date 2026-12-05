@@ -18,8 +18,8 @@ scrollback_lines = 5000
 # 也可以指向 16 色 TOML：theme = "C:/themes/my.toml"
 theme = "catppuccin"
 
-# 背景：dark（纯色）| desktop（当前桌面壁纸）| acrylic（实时模糊）| 图片路径
-background = "desktop"
+# 背景：dark（纯色）| lumen（内置极光壁纸）| desktop（当前桌面壁纸）| acrylic（实时模糊）| 图片路径
+background = "lumen"
 
 # Acrylic 毛玻璃
 acrylic = false
@@ -36,5 +36,6 @@ no_profile = false
 tab_bar = true
 # 终端内容内边距（0-40）
 padding = 7
+
 
 

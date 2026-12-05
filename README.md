@@ -4,7 +4,7 @@
 
 > [!WARNING]
 > **项目仍在开发中，功能和配置可能随时变化，请谨慎使用。**
-> 当前版本 1.0.5，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
+> 当前版本 1.0.6，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
 
 一个用 Rust 写的小型终端模拟器，Windows 优先：**多标签、可拖动分屏、无边框、壁纸或 Acrylic 背景、真彩色、中文输入、TOML 配置**。
 
@@ -169,6 +169,12 @@ palette = [
 
 示例见 `themes/example.toml`。相对路径按当前工作目录解析，建议写绝对路径。
 
+## 默认壁纸
+
+Lumen 内置一张深色极光壁纸，默认即使用它：
+
+<img src="assets/wallpaper.jpg" width="720" alt="Lumen 默认极光壁纸">
+
 ## 背景模式
 
 配置文件里只有一行：
@@ -180,6 +186,7 @@ background = "desktop"   # dark | desktop | acrylic | C:/图片/xxx.jpg
 | 值 | 效果 |
 |---|---|
 | `dark` | 纯深色（默认） |
+| `lumen` | 内置极光壁纸（默认） |
 | `desktop` | 当前 Windows 桌面壁纸 |
 | `acrylic` | 实时模糊窗口后的桌面 |
 | 图片路径 | 指定图片 |
@@ -276,6 +283,7 @@ cargo test
 ## License
 
 MIT
+
 
 
 
