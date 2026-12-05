@@ -91,6 +91,9 @@ enum SettingsAction {
     FontUp,
     FontDown,
     Cursor(usize),
+    ToggleBar,
+    ScrollUp,
+    ScrollDown,
     Close,
 }
 
@@ -204,10 +207,13 @@ struct App {
     settings_actions: Vec<(Rect, SettingsAction)>,
     settings_panel: Rect,
     theme_name: String,
+    theme_config: String,
     bg_mode: BgMode,
     settings_note: Option<String>,
     settings_note_until: f64,
     tab_bar_hidden: bool,
+    padding: f32,
+    scrollback: usize,
     hwnd: isize,
     ppp: f32,
     show_chrome: bool,
@@ -310,6 +316,7 @@ impl App {
             settings_actions: Vec::new(),
             settings_panel: Rect::NOTHING,
             theme_name: settings.theme_name.clone(),
+            theme_config: settings.theme_config.clone(),
             bg_mode: if settings.acrylic {
                 BgMode::Acrylic
             } else if settings.background.is_some() {
@@ -320,6 +327,8 @@ impl App {
             settings_note: None,
             settings_note_until: 0.0,
             tab_bar_hidden: !settings.tab_bar,
+            padding: settings.padding,
+            scrollback: settings.scrollback_lines,
             hwnd: window_hwnd(cc),
             ppp: 1.0,
             show_chrome: false,
@@ -378,12 +387,15 @@ impl App {
             self.font_paths = s.font_paths;
         }
         self.palette = s.palette;
+        self.theme_name = s.theme_name.clone();
+        self.theme_config = s.theme_config.clone();
         if s.background != self.bg_path {
             self.bg = s.background.as_ref().and_then(|p| load_background(ctx, p));
             self.bg_path = s.background;
         }
         self.cursor_shape = parse_cursor(&s.cursor_shape);
         self.cursor_blink = s.cursor_blink;
+        self.scrollback = s.scrollback_lines;
         for tab in &mut self.tabs {
             for pane in &mut tab.panes {
                 pane.term.set_scrollback_limit(s.scrollback_lines);
@@ -890,6 +902,7 @@ impl App {
             Pos2::new(rect.left(), rect.top() + pad_top),
             Pos2::new(rect.right(), rect.bottom()),
         );
+        let pad = self.padding;
         let tab = &mut self.tabs[self.active_tab];
         let (mut hits, divs) = tab.layout(content, GAP);
         self.dividers = divs;
@@ -897,7 +910,7 @@ impl App {
         hits.retain(|(id, _)| tab.pane(*id).is_some());
         let (cw, ch) = (self.cell_w, self.cell_h);
         for (id, outer) in &hits {
-            let inner = padded(*outer);
+            let inner = padded(*outer, pad);
             let cols = (inner.width() / cw).floor().max(10.0) as usize;
             let rows = (inner.height() / ch).floor().max(4.0) as usize;
             if let Some(p) = tab.pane_mut(*id) {
@@ -1485,6 +1498,7 @@ impl App {
                     pos,
                     cw,
                     ch,
+                    self.padding,
                 ) {
                     if let Some(p) = self.tabs[self.active_tab].pane_mut(id) {
                         p.selection = Some(Selection {
@@ -1503,6 +1517,7 @@ impl App {
                     pos,
                     cw,
                     ch,
+                    self.padding,
                 ) {
                     if let Some(p) = self.tabs[self.active_tab].pane_mut(id) {
                         select_word_at(p, x, y);
@@ -1512,10 +1527,11 @@ impl App {
                 return;
             }
             if pointer.primary_pressed() {
+                let pad = self.padding;
                 let tab = self.active_tab_mut();
                 tab.active = id;
                 if let Some(p) = tab.pane_mut(id) {
-                    if let Some(cell) = cell_at(p, outer, pos, cw, ch) {
+                    if let Some(cell) = cell_at(p, outer, pos, cw, ch, pad) {
                         p.term.scroll_offset = 0;
                         p.selection = Some(Selection {
                             start: cell,
@@ -1525,10 +1541,11 @@ impl App {
                     }
                 }
             } else if pointer.primary_down() {
+                let pad = self.padding;
                 let tab = self.active_tab_mut();
                 if let Some(p) = tab.pane_mut(id) {
                     if p.selecting {
-                        if let Some(cell) = cell_at(p, outer, pos, cw, ch) {
+                        if let Some(cell) = cell_at(p, outer, pos, cw, ch, pad) {
                             if let Some(sel) = &mut p.selection {
                                 sel.end = cell;
                             }
@@ -1599,6 +1616,7 @@ impl App {
                 multi,
                 self.cell_w,
                 self.cell_h,
+                self.padding,
                 &font,
                 &self.palette,
                 &mut self.links,
@@ -1855,6 +1873,7 @@ impl App {
                     if let Some(palette) = config::theme(name) {
                         self.palette = palette;
                         self.theme_name = name.to_string();
+                        self.theme_config = name.to_string();
                         self.note("主题已应用", now);
                         self.save_config(now);
                     }
@@ -1898,6 +1917,25 @@ impl App {
                 install_fonts(ctx, &self.font_paths);
                 self.save_config(now);
             }
+            SettingsAction::ToggleBar => self.toggle_tab_bar(ctx),
+            SettingsAction::ScrollUp => {
+                self.scrollback = (self.scrollback + 1000).clamp(1000, 100_000);
+                for tab in &mut self.tabs {
+                    for pane in &mut tab.panes {
+                        pane.term.set_scrollback_limit(self.scrollback);
+                    }
+                }
+                self.save_config(now);
+            }
+            SettingsAction::ScrollDown => {
+                self.scrollback = self.scrollback.saturating_sub(1000).max(1000);
+                for tab in &mut self.tabs {
+                    for pane in &mut tab.panes {
+                        pane.term.set_scrollback_limit(self.scrollback);
+                    }
+                }
+                self.save_config(now);
+            }
             SettingsAction::Cursor(i) => {
                 self.cursor_shape = match i {
                     1 => CursorStyle::Bar,
@@ -1939,7 +1977,7 @@ impl App {
         };
         text = remove_key(&text, "acrylic");
         text = upsert_key(&text, "font_size", &format!("{}", self.font_size));
-        text = upsert_key(&text, "theme", &format!("\"{}\"", self.theme_name));
+        text = upsert_key(&text, "theme", &toml_string(&self.theme_config));
         text = upsert_key(
             &text,
             "cursor_shape",
@@ -1954,6 +1992,7 @@ impl App {
         );
         text = upsert_key(&text, "cursor_blink", &self.cursor_blink.to_string());
         text = upsert_key(&text, "tab_bar", &(!self.tab_bar_hidden).to_string());
+        text = upsert_key(&text, "scrollback_lines", &self.scrollback.to_string());
         text = upsert_key(
             &text,
             "background",
@@ -2042,10 +2081,10 @@ impl App {
             return;
         }
         let w = (rect.width() - 40.0).min(680.0);
-        let h = (rect.height() - 40.0).min(430.0);
+        let h = (rect.height() - 40.0).min(500.0);
         let panel = Rect::from_center_size(rect.center(), Vec2::new(w, h));
         self.settings_panel = panel;
-        let k = (h / 430.0).clamp(0.62, 1.0);
+        let k = (h / 500.0).clamp(0.62, 1.0);
         let hover = ctx.input(|i| i.pointer.hover_pos()).unwrap_or(Pos2::ZERO);
         painter.rect_filled(
             panel,
@@ -2204,6 +2243,60 @@ impl App {
             );
         }
 
+        row(278.0, "标签栏");
+        let bar_btn = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 264.0 * k),
+            Vec2::new(180.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            bar_btn,
+            if self.tab_bar_hidden {
+                "已收起 · 点击显示"
+            } else {
+                "显示中 · 点击收起"
+            },
+            !self.tab_bar_hidden,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::ToggleBar,
+        );
+
+        row(330.0, "回滚");
+        let sb_minus = Rect::from_min_size(
+            Pos2::new(panel.left() + 110.0, panel.top() + 316.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        let sb_plus = Rect::from_min_size(
+            Pos2::new(panel.left() + 220.0, panel.top() + 316.0 * k),
+            Vec2::new(32.0, (28.0 * k).max(20.0)),
+        );
+        settings_button(
+            painter,
+            sb_minus,
+            "−",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::ScrollDown,
+        );
+        settings_button(
+            painter,
+            sb_plus,
+            "+",
+            false,
+            hover,
+            &mut self.settings_actions,
+            SettingsAction::ScrollUp,
+        );
+        painter.text(
+            Pos2::new(panel.left() + 186.0, panel.top() + 330.0 * k),
+            Align2::CENTER_CENTER,
+            format!("{}", self.scrollback),
+            FontId::proportional(12.0),
+            Color32::from_rgb(0xe6, 0xe6, 0xee),
+        );
+
         let note = if let Some(text) = &self.settings_note {
             if ctx.input(|i| i.time) < self.settings_note_until {
                 Some(text.clone())
@@ -2215,7 +2308,7 @@ impl App {
         };
         if let Some(text) = note {
             painter.text(
-                Pos2::new(panel.left() + 24.0, panel.top() + 282.0 * k),
+                Pos2::new(panel.left() + 24.0, panel.top() + 360.0 * k),
                 Align2::LEFT_TOP,
                 text,
                 FontId::proportional(12.0),
@@ -2482,10 +2575,12 @@ impl App {
     }
 }
 
-fn padded(outer: Rect) -> Rect {
+fn padded(outer: Rect, pad: f32) -> Rect {
+    let px = pad.clamp(0.0, 40.0);
+    let py = (px * 0.7).clamp(0.0, 40.0);
     Rect::from_min_max(
-        Pos2::new(outer.left() + 7.0, outer.top() + 5.0),
-        Pos2::new(outer.right() - 7.0, outer.bottom() - 5.0),
+        Pos2::new(outer.left() + px, outer.top() + py),
+        Pos2::new(outer.right() - px, outer.bottom() - py),
     )
 }
 
@@ -2600,8 +2695,15 @@ fn clipboard_text() -> Option<String> {
     None
 }
 
-fn cell_at(pane: &Pane, outer: Rect, pos: Pos2, cw: f32, ch: f32) -> Option<(usize, usize)> {
-    let inner = padded(outer);
+fn cell_at(
+    pane: &Pane,
+    outer: Rect,
+    pos: Pos2,
+    cw: f32,
+    ch: f32,
+    pad: f32,
+) -> Option<(usize, usize)> {
+    let inner = padded(outer, pad);
     if !inner.contains(pos) {
         return None;
     }
@@ -2622,6 +2724,7 @@ fn paint_pane(
     multi: bool,
     cell_w: f32,
     cell_h: f32,
+    pad: f32,
     font: &FontId,
     palette: &[Color32; 16],
     links: &mut Vec<(Rect, String)>,
@@ -2633,7 +2736,7 @@ fn paint_pane(
     cursor_on: bool,
     preedit: &str,
 ) -> Option<Pos2> {
-    let inner = padded(outer);
+    let inner = padded(outer, pad);
     let offset = pane.term.scroll_offset;
     let origin = inner.min;
 
@@ -3079,6 +3182,17 @@ fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
     None
 }
 
+fn load_window_icon() -> Option<egui::IconData> {
+    let img = image::load_from_memory(include_bytes!("../assets/logo.png"))
+        .ok()?
+        .to_rgba8();
+    Some(egui::IconData {
+        rgba: img.as_raw().clone(),
+        width: img.width(),
+        height: img.height(),
+    })
+}
+
 #[cfg(windows)]
 fn desktop_wallpaper() -> Option<PathBuf> {
     #[link(name = "user32")]
@@ -3337,6 +3451,10 @@ fn focus_existing_window() {
 #[cfg(not(windows))]
 fn focus_existing_window() {}
 
+fn toml_string(value: &str) -> String {
+    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
 fn toml_key_matches(line: &str, key: &str) -> bool {
     let trimmed = line.trim_start();
     if trimmed.starts_with('#') {
@@ -3565,11 +3683,21 @@ fn merge_settings(cfg: &Config, args: &Args) -> Settings {
     if let Some(v) = cfg.tab_bar {
         s.tab_bar = v;
     }
+    if let Some(v) = cfg.padding {
+        s.padding = (v as f32).clamp(0.0, 40.0);
+    }
 
     if let Some(name) = args.theme.as_deref().or(cfg.theme.as_deref()) {
         if let Some(p) = config::theme(name) {
             s.palette = p;
             s.theme_name = name.to_string();
+            s.theme_config = name.to_string();
+        } else if let Some(p) = config::palette_from_file(std::path::Path::new(name)) {
+            s.palette = p;
+            s.theme_name = "custom".to_string();
+            s.theme_config = name.to_string();
+        } else {
+            eprintln!("lumen: theme not found: {name}");
         }
     }
     s
@@ -3609,6 +3737,9 @@ fn main() -> eframe::Result {
         .with_decorations(false)
         .with_transparent(acrylic)
         .with_title("Lumen");
+    if let Some(icon) = load_window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         viewport = viewport.with_position(egui::pos2(x, y));
     }

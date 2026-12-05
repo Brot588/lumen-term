@@ -15,6 +15,7 @@ cursor_blink = false
 scrollback_lines = 5000
 
 # 内置主题：catppuccin | tokyonight | nord | gruvbox | dracula
+# 也可以指向 16 色 TOML：theme = "C:/themes/my.toml"
 theme = "catppuccin"
 
 # 背景：dark（纯色）| desktop（当前桌面壁纸）| acrylic（实时模糊）| 图片路径
@@ -33,3 +34,4 @@ no_profile = false
 # run = "cd C:/code"
 
 tab_bar = true
+

@@ -1,0 +1,22 @@
+# Lumen 自定义主题示例
+# 16 个颜色，顺序为 ANSI 0-15：black, red, green, yellow, blue, magenta, cyan, white,
+# bright black, bright red, bright green, bright yellow, bright blue,
+# bright magenta, bright cyan, bright white。
+palette = [
+    "#3b4252",
+    "#bf616a",
+    "#a3be8c",
+    "#ebcb8b",
+    "#81a1c1",
+    "#b48ead",
+    "#88c0d0",
+    "#e5e9f0",
+    "#4c566a",
+    "#bf616a",
+    "#a3be8c",
+    "#ebcb8b",
+    "#81a1c1",
+    "#b48ead",
+    "#8fbcbb",
+    "#eceff4",
+]

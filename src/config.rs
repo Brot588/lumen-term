@@ -40,6 +40,8 @@ pub struct Config {
     pub scrollback_lines: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_bar: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<u32>,
 }
 
 /// Fully resolved startup settings (config + CLI merged).
@@ -55,11 +57,13 @@ pub struct Settings {
     pub run: Option<String>,
     pub palette: [Color32; 16],
     pub theme_name: String,
+    pub theme_config: String,
     pub cursor_shape: String,
     pub cursor_blink: bool,
     pub scrollback_lines: usize,
     pub config_path: Option<PathBuf>,
     pub tab_bar: bool,
+    pub padding: f32,
 }
 
 impl Default for Settings {
@@ -76,11 +80,13 @@ impl Default for Settings {
             run: None,
             palette: theme("catppuccin").unwrap(),
             theme_name: "catppuccin".to_string(),
+            theme_config: "catppuccin".to_string(),
             cursor_shape: "block".to_string(),
             cursor_blink: false,
             scrollback_lines: 5000,
             config_path: None,
             tab_bar: true,
+            padding: 7.0,
         }
     }
 }
@@ -124,6 +130,36 @@ impl Config {
         }
         None
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct PaletteFile {
+    palette: Vec<String>,
+}
+
+/// Load a custom theme from a TOML file containing 16 `palette` entries.
+pub fn palette_from_file(path: &Path) -> Option<[Color32; 16]> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let file: PaletteFile = toml::from_str(&text).ok()?;
+    palette_from_hex(&file.palette)
+}
+
+pub fn palette_from_hex(items: &[String]) -> Option<[Color32; 16]> {
+    if items.len() != 16 {
+        return None;
+    }
+    let mut out = [Color32::BLACK; 16];
+    for (i, item) in items.iter().enumerate() {
+        let hex = item.trim().trim_start_matches('#');
+        if hex.len() != 6 {
+            return None;
+        }
+        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+        out[i] = Color32::from_rgb(r, g, b);
+    }
+    Some(out)
 }
 
 pub fn theme(name: &str) -> Option<[Color32; 16]> {
@@ -192,6 +228,51 @@ pub fn font_file(family: &str) -> Option<PathBuf> {
             }
         }
     }
+    registry_font(family)
+}
+
+#[cfg(windows)]
+fn registry_font(family: &str) -> Option<PathBuf> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let key_path = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts";
+    let mut roots = vec![(HKEY_LOCAL_MACHINE, PathBuf::from("C:/Windows/Fonts"))];
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push((
+            HKEY_CURRENT_USER,
+            PathBuf::from(local).join("Microsoft/Windows/Fonts"),
+        ));
+    }
+    let wanted = family.trim().to_ascii_lowercase();
+    for (root, dir) in roots {
+        let Ok(key) = RegKey::predef(root).open_subkey(key_path) else {
+            continue;
+        };
+        for (name, _) in key.enum_values().flatten() {
+            let base = name.split(" (").next().unwrap_or(&name).trim();
+            let base_lower = base.to_ascii_lowercase();
+            if base_lower != wanted && !base_lower.starts_with(&wanted) {
+                continue;
+            }
+            let Ok(value) = key.get_value::<String, _>(&name) else {
+                continue;
+            };
+            let direct = PathBuf::from(&value);
+            if direct.is_file() {
+                return Some(direct);
+            }
+            let joined = dir.join(&value);
+            if joined.is_file() {
+                return Some(joined);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn registry_font(_family: &str) -> Option<PathBuf> {
     None
 }
 
@@ -214,6 +295,20 @@ background = "C:/wall.png"
         assert_eq!(cfg.acrylic, Some(true));
         assert_eq!(cfg.theme.as_deref(), Some("nord"));
         assert_eq!(cfg.background.as_deref(), Some("C:/wall.png"));
+    }
+
+    #[test]
+    fn parses_hex_palette() {
+        let items: Vec<String> = (0..16).map(|_| "#112233".to_string()).collect();
+        let palette = palette_from_hex(&items).unwrap();
+        assert_eq!(palette[0], Color32::from_rgb(0x11, 0x22, 0x33));
+        assert!(palette_from_hex(&items[..15]).is_none());
+    }
+
+    #[test]
+    fn finds_installed_font() {
+        #[cfg(windows)]
+        assert!(font_file("Arial").is_some(), "Arial should be installed");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "1.0.3"
+    [string]$Version = "1.0.4"
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,6 +19,8 @@ try {
 
     Copy-Item "target\release\lumen.exe" $stage
     Copy-Item "lumen.toml", "lumen.example.toml", "README.md", "LICENSE", "CHANGELOG.md", "ROADMAP.md" $stage
+    Copy-Item "themes" $stage -Recurse
+    Copy-Item "assets" $stage -Recurse
 
     $zip = Join-Path $dist "$name.zip"
     Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
@@ -31,6 +33,8 @@ try {
 } finally {
     Pop-Location
 }
+
+
 
 
 

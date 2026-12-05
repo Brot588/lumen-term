@@ -1,15 +1,17 @@
+<p align="center"><img src="assets/logo.png" width="96" alt="Lumen logo"></p>
+
 # Lumen（流明）
 
 > [!WARNING]
 > **项目仍在开发中，功能和配置可能随时变化，请谨慎使用。**
-> 当前版本 1.0.3，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
+> 当前版本 1.0.4，不建议直接用于生产环境；升级前请阅读 CHANGELOG。
 
 一个用 Rust 写的小型终端模拟器，Windows 优先：**多标签、可拖动分屏、无边框、壁纸或 Acrylic 背景、真彩色、中文输入、TOML 配置**。
 
 ## 特性
 
 - **ConPTY 原生**：直接跑 PowerShell 7 / Windows PowerShell / cmd，交互式程序正常
-- **字体回退链**：`font_families = ["Cascadia Mono", "Consolas"]` 按顺序加载
+- **字体回退链**：`font_families = ["Cascadia Mono", "Consolas"]` 按顺序加载；也能从系统字体注册表找任意已安装字体
 - **裸域名链接**：`example.com/path` 也能识别（带 TLD 白名单，避免把 `file.txt` 当链接）
 - **多标签**：`Ctrl+Shift+T` 新建，`Ctrl+Tab` 切换，拖拽排序、右键菜单/重命名
 - **搜索**：`Ctrl+F` 搜索当前窗格历史，实时高亮与跳转
@@ -144,6 +146,25 @@ $env:LUMEN_STATE_DIR = "D:\DSH\lumen-term\.state"
 
 修改会自动写回 `lumen.toml`，下次启动保持。
 
+## 自定义主题
+
+`theme` 除了内置名字，也可以指向 16 色 TOML 文件：
+
+```toml
+theme = "C:/themes/my.toml"
+```
+
+```toml
+palette = [
+  "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b",
+  "#81a1c1", "#b48ead", "#88c0d0", "#e5e9f0",
+  "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b",
+  "#81a1c1", "#b48ead", "#8fbcbb", "#eceff4",
+]
+```
+
+示例见 `themes/example.toml`。相对路径按当前工作目录解析，建议写绝对路径。
+
 ## 背景模式
 
 配置文件里只有一行：
@@ -251,6 +272,8 @@ cargo test
 ## License
 
 MIT
+
+
 
 
 
