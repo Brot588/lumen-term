@@ -1,0 +1,37 @@
+# Lumen 配置示例
+# 放到 lumen.exe 同目录（lumen.toml），或 %APPDATA%\lumen\config.toml，
+# 或者用 --config <path> 指定。
+
+# 等宽字体：可写 Windows 已安装的字体名，或用 font_path 直接指定文件
+font_family = "Cascadia Mono"
+# font_path = "C:/Users/me/Fonts/JetBrainsMono-Regular.ttf"
+font_size = 15
+
+# 光标：block | bar | underline
+cursor_shape = "block"
+cursor_blink = false
+# 每个窗格的回滚行数
+scrollback_lines = 5000
+
+# 内置主题：catppuccin | tokyonight | nord | gruvbox | dracula
+theme = "catppuccin"
+
+# 壁纸背景（与 acrylic 二选一，acrylic 优先）
+# 背景：dark（纯色）| desktop（当前桌面壁纸）| acrylic（实时模糊）| 图片路径\nbackground = "desktop"
+
+# Acrylic 毛玻璃
+acrylic = false
+# 背景压暗程度（0-255，越大越暗）
+# acrylic_tint = 64
+# 终端区域额外的一层黑色蒙版（0-255）
+# acrylic_fill = 40
+
+# shell
+no_profile = false
+# shell = "C:/Program Files/PowerShell/7/pwsh.exe"
+# run = "cd C:/code"
+
+
+
+tab_bar = true
+

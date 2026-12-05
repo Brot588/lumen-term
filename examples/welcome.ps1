@@ -1,0 +1,12 @@
+$e = [char]27
+$r = "$e[0m"
+Write-Host ""
+Write-Host "  $e[38;2;137;180;250m$e[1mLumen$r  $e[38;2;186;194;222m0.1$r  $e[38;2;108;112;134ma terminal written in Rust$r"
+Write-Host ""
+Write-Host "  $e[32m●$r ConPTY        $e[32m●$r truecolor     $e[32m●$r scrollback"
+Write-Host "  $e[32m●$r CJK 渲染      $e[32m●$r 无边框窗口    $e[32m●$r 壁纸背景"
+Write-Host ""
+Write-Host "  $e[33mCtrl+Shift+C$r 复制   $e[33mCtrl+V$r 粘贴   $e[33m滚轮$r 翻历史   $e[33mAlt+F4$r 退出"
+Write-Host ""
+Write-Host "  中文测试：流明终端，你好！ 全角符号：，。！？"
+Write-Host ""

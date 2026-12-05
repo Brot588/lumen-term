@@ -1,0 +1,8 @@
+# 背景：dark | desktop | acrylic | C:/图片/xxx.jpg
+background = "desktop"
+
+font_size = 15
+theme = "catppuccin"
+cursor_shape = "bar"
+cursor_blink = false
+tab_bar = true
