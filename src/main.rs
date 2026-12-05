@@ -3740,11 +3740,13 @@ fn encode_key(
         out.push(0x1b);
     }
     let cursor = |c: u8| {
-        if app {
-            format!("\x1bO{c}")
+        let mut out = if app {
+            b"\x1bO".to_vec()
         } else {
-            format!("\x1b[{c}")
-        }
+            b"\x1b[".to_vec()
+        };
+        out.push(c);
+        out
     };
     match key {
         Enter => out.push(b'\r'),
@@ -3757,10 +3759,10 @@ fn encode_key(
         }
         Backspace => out.push(0x7f),
         Escape => out.push(0x1b),
-        ArrowUp => out.extend_from_slice(cursor(b'A').as_bytes()),
-        ArrowDown => out.extend_from_slice(cursor(b'B').as_bytes()),
-        ArrowRight => out.extend_from_slice(cursor(b'C').as_bytes()),
-        ArrowLeft => out.extend_from_slice(cursor(b'D').as_bytes()),
+        ArrowUp => out.extend_from_slice(&cursor(b'A')),
+        ArrowDown => out.extend_from_slice(&cursor(b'B')),
+        ArrowRight => out.extend_from_slice(&cursor(b'C')),
+        ArrowLeft => out.extend_from_slice(&cursor(b'D')),
         Home => out.extend_from_slice(if app { b"\x1bOH" } else { b"\x1b[H" }),
         End => out.extend_from_slice(if app { b"\x1bOF" } else { b"\x1b[F" }),
         Insert => out.extend_from_slice(b"\x1b[2~"),
@@ -4779,6 +4781,19 @@ mod tests {
             assert!(!profile.name.contains('\0'));
             assert!(!profile.name.to_ascii_lowercase().contains("http"));
         }
+    }
+
+    #[test]
+    fn arrow_keys_use_escape_sequences() {
+        let term = crate::term::Terminal::new(10, 3);
+        assert_eq!(
+            encode_key(egui::Key::ArrowUp, false, false, false, &term),
+            Some(b"\x1b[A".to_vec())
+        );
+        assert_eq!(
+            encode_key(egui::Key::ArrowLeft, false, false, false, &term),
+            Some(b"\x1b[D".to_vec())
+        );
     }
 
     #[test]
