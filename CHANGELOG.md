@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.10 — 边框细线
+
+- Box Drawing / Block / Braille 字符不再做 faux bold 二次描边，fastfetch 表格边框保持 1px 细线。
+- 普通文字和标题仍然保留粗体。
+
 ## 1.0.9 — 细线符号与对齐
 
 - Braille、Box Drawing、Block 字符优先使用 Cascadia Mono 作为回退，避免被 Nerd Font 的方块字形或 CJK 字体的全宽字形接管。
@@ -143,6 +148,7 @@
 
 - ConPTY、ANSI/真彩色、滚动历史、多标签、分屏、壁纸、Acrylic、主题、TOML 配置、
   中文渲染、IME、链接识别、布局记忆。
+
 
 
 

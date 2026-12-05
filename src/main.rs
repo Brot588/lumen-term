@@ -3454,7 +3454,11 @@ fn paint_pane(
             if cell.ch != ' ' && cell.ch != '\0' {
                 let pos = cell_rect.min;
                 painter.text(pos, Align2::LEFT_TOP, cell.ch.to_string(), font.clone(), fg);
-                if cell.attrs.bold {
+                let is_graphic = matches!(
+                    cell.ch,
+                    '\u{2500}'..='\u{257F}' | '\u{2580}'..='\u{259F}' | '\u{2800}'..='\u{28FF}'
+                );
+                if cell.attrs.bold && !is_graphic {
                     painter.text(
                         pos + Vec2::new(0.5, 0.0),
                         Align2::LEFT_TOP,
